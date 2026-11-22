@@ -160,7 +160,8 @@ def test_clips_meet_the_length_the_platforms_pay_for(tmp_path):
     from clipper.state import Ledger
     assert any("too short" in r for r in gates.check(real, short, "s", Ledger(tmp_path / "l.json"), whole=True))
     ok = moments.Candidate(0.0, 92.0, 40.0, 3.0, [])
-    assert gates.check(real, ok, "s", Ledger(tmp_path / "l.json"), whole=True) == []
+    reasons = gates.check(real, ok, "s", Ledger(tmp_path / "l.json"), whole=True)
+    assert not any("short" in r or "long" in r for r in reasons), reasons  # the length is fine; a show also wants speech, which this stand-in has none of
 
 
 def _frame(top: float = 0.0, bottom: float = 0.0, level: int = 120, height: int = 270, width: int = 480) -> np.ndarray:

@@ -30,8 +30,8 @@ desktop, and opens the app in your browser.
 
 In the app:
 
-- **Make clips now** finds and downloads this week's gameplay-only GTA 6 videos
-  and cuts the clips. Progress shows at the top and under Activity.
+- **Make clips now** records the next half hour of La Casa de Alofoke 3's live stream, takes the
+  most replayed stretches of its finished streams, and cuts the clips. Progress shows at the top and under Activity.
 - **Clips** shows each finished clip with a player. Edit its title and caption,
   then post it now, send it to the next free posting time, or drop it.
 - **Accounts** sets up Claude (sign in with a Claude Console account, an API
@@ -83,7 +83,7 @@ cd personalpage && git checkout claude/quirky-ramanujan-pk7f77 && cd clipper
 python3 -m venv .venv && source .venv/bin/activate
 ```
 
-Install the packages and download the speech model (about 480 MB):
+Install the packages and download the speech model (about 490 MB):
 
 ```bash
 python -m clipper setup --install
@@ -125,44 +125,8 @@ While `publish.mode = "dry_run"` in `config.toml` nothing is posted. The finishe
 clips are in `out/<run>/`: each `.mp4` has a `.txt` next to it with the title,
 caption and hashtags for TikTok, Instagram, Facebook and YouTube, ready to paste.
 
-## Letting Claude do it
+## Claude
 
-Open a Claude Code session on this computer in the `personalpage` folder (the
-Claude desktop app, or `claude` in a terminal there) and say:
-
-> Read clipper/LOCAL.md and do the clipper's daily run.
-
-### Instructions for that session
-
-1. Make sure the branch `claude/quirky-ramanujan-pk7f77` is checked out and up to
-   date, and that the one-time setup above is done (`python -m clipper doctor`
-   reports no FAIL line).
-2. Run `python -m clipper status`, then `python -m clipper plan`.
-3. If `python -m clipper doctor` says the automatic review is on, run
-   `python -m clipper review` and go to step 4. Otherwise do the review
-   yourself: open the newest `clipper/out/<run>/plan.json`, and for each planned
-   clip read its transcript (`text`) and look at its frames (the image at
-   `sheet`), then:
-   - **Gameplay only.** Set `"drop": true` if a streamer or commentator can be
-     heard (someone reacting to or talking about the game from outside it,
-     rather than characters in the game speaking) or seen (a webcam box, a chat
-     overlay, a person on camera).
-   - Also drop story cutscenes, endings and plot spoilers, gambling or political
-     content, slurs, someone's personal information, and footage that is not
-     GTA 6 gameplay.
-   - **Section.** Set `"section"` to what happens in the clip: `findings` (a
-     secret, easter egg or newly discovered detail), `tricks` (a tip or how-to),
-     `glitches` (a bug or broken physics), otherwise `moments`.
-   - **Title and hook** (`meta.title`, `meta.hook`). Write a plain title under 60
-     characters that says what happens, from what the frames and transcript
-     show. Do not invent details.
-4. Run `python -m clipper execute`.
-5. Commit `clipper/state` and `clipper/reports` and push to the branch.
-6. Report: where the finished clips and their `.txt` files are, how many clips
-   were made, their sections and titles, what was dropped and why, and anything
-   in `clipper/reports/latest.md` under "Not fetched", "Left out: not
-   gameplay-only" or "Failed clips".
-
-Do not change `publish.mode`, the sources, the sections or the filters, and do
-not try to get around a site's bot check. If YouTube refuses this computer as
-well, say so and stop.
+Claude is built into the app: it picks the moments in each recording and
+checks and edits every clip. Set it up once under Accounts (sign in, or paste
+an API key); nothing else has to be run for it.

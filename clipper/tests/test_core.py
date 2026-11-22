@@ -241,30 +241,6 @@ def test_youtube_tags_stay_under_the_limit(cfg):
     assert metadata.tags_length(["gta 6", "glitch", "gta 6 police chase"]) == 7 + 6 + 20 + 2  # quotes around tags with spaces, commas between
 
 
-def test_shipped_searches_leave_out_story_playthroughs_and_keep_free_roam():
-    """Titles as YouTube listed them on 20 November 2026 for the shipped searches."""
-    from clipper import intake
-
-    shipped = [s for s in config.load().sources if s.type == "ytdlp"]
-    assert len(shipped) == 7 and all(s.look_at == 40 for s in shipped)
-    story = [
-        ("GTA 6 Gameplay Walkthrough Part 2 FULL GAME [4K PS5 PRO] - No Commentary", 955725, 139),
-        ("The Strip Club Standoff in GTA 6 Mission 17 Gameplay Walkthrough No Commentary (Grand Theft Auto 6)", 325314, 27),
-        ("GTA 6 Mission 2 Full Walkthrough (No Commentary 4K) Grand Theft Auto 6", 79762, 29),
-        ("GTA 6 ENDING - All Cutscenes Movie (No Commentary)", 500000, 90),
-    ]
-    wanted = [
-        ("GTA 6: 1 HOUR of PURE Open World Gameplay! (NO SPOILERS / NO COMMENTARY)", 48266, 60),
-        ("Evading the Police at 3 Stars in GTA 6 Gameplay! (Grand Theft Auto 6 No Commentary 4K)", 46040, 10),
-        ("GTA 6 Secret Bigfoot Easter Egg Encounter! (Grand Theft Auto 6 Gameplay No Commentary)", 34546, 2),
-    ]
-    entry = lambda t: {"title": t[0], "view_count": t[1], "duration": t[2] * 60}  # noqa: E731
-    for src in shipped:
-        assert not any(intake.wanted(src, entry(t)) for t in story), src.url
-    assert all(any(intake.wanted(src, entry(t)) for src in shipped) for t in wanted)
-    assert settings_search()["title_none"][-6:] == ["walkthrough", "full game", "mission", "ending", "cutscene", "movie"]
-
-
 def settings_search() -> dict:
     from clipper import settings
 

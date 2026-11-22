@@ -120,32 +120,73 @@ def overlay(base: dict[str, Any], local: dict[str, Any]) -> dict[str, Any]:
     if "searches" in local:
         # The app's search list replaces the online sources; other sources (the inbox) stay.
         kept = [s for s in merged.get("sources", [{"type": "folder", "path": "inbox", "permission": "own footage"}]) if s.get("type") != "ytdlp"]
-        merged["sources"] = [search_source(s["query"], s.get("section", "moments")) for s in local["searches"]] + kept
+        rules = merged.get("search") if isinstance(merged.get("search"), dict) else {}
+        merged["sources"] = [search_source(s["query"], s.get("section", "moments"), rules) for s in local["searches"]] + kept
     return merged
 
 
-def search_source(query: str, section: str) -> dict[str, Any]:
-    return {
+def search_source(query: str, section: str, rules: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A source as the app adds it: a YouTube search, or the address of a channel page, a playlist or a video.
+
+    `rules` is the [search] part of the configuration: which titles are taken, and how long videos and live streams are handled.
+    """
+    rules = rules or {}
+    direct = query.lower().startswith(("http://", "https://"))
+    week = f"&sp={THIS_WEEK}" if rules.get("this_week", True) else ""
+    source = {
         "type": "ytdlp",
-        "url": f"https://www.youtube.com/results?search_query={quote_plus(query)}&sp={THIS_WEEK}",
-        "title_any": list(SEARCH_TITLE_ANY),
-        "title_none": list(SEARCH_TITLE_NONE),
+        "url": query if direct else f"https://www.youtube.com/results?search_query={quote_plus(query)}{week}",
+        "title_any": list(rules.get("title_any", SEARCH_TITLE_ANY)),
+        "title_none": list(rules.get("title_none", SEARCH_TITLE_NONE)),
         "section": section,
-        "min_views": 200,
+        "min_views": rules.get("min_views", 200),
         "min_minutes": 1,
-        "max_minutes": 240,
-        "look_at": 40,
-        "max_items": 1,
-        "max_hours": 0.5,
+        "max_minutes": rules.get("max_minutes", 240),
+        "look_at": rules.get("look_at", 40),
+        "max_items": rules.get("max_items", 1),
+        "max_hours": rules.get("max_hours", 0.5),
     }
+    for key in ("live_minutes", "windows", "window_minutes"):
+        if rules.get(key):
+            source[key] = rules[key]
+    if direct or rules.get("newest"):
+        source["newest"] = bool(rules.get("newest", False))
+    return source
 
 
 def search_text(url: str) -> str:
-    """The words of a YouTube search link, or "" if the link is something else."""
+    """What the app shows for an online source: the words of a YouTube search, or the address itself for a channel, playlist or video."""
     parsed = urlparse(url)
-    if "youtube.com" not in parsed.netloc or parsed.path != "/results":
-        return ""
-    return (parse_qs(parsed.query).get("search_query") or [""])[0]
+    if "youtube.com" in parsed.netloc and parsed.path == "/results":
+        return (parse_qs(parsed.query).get("search_query") or [""])[0]
+    return url if parsed.scheme in ("http", "https") else ""
+
+
+STALE = ("searches", "filters", "sections", "seo", "campaign", "captures", "rights", "search")  # settings that only fit what was clipped before
+
+
+def migrate(data_root: Path, subject: str) -> dict[str, Any]:
+    """The settings saved on this computer, fit for what is clipped now.
+
+    Settings made in the app are kept across updates. When an update changes what the whole system clips
+    (`brand.game` in config.toml), the ones that only made sense for the old subject (its searches, its filters,
+    the editor's direction, the chosen platforms) would quietly keep the old behaviour going. They are dropped
+    once, the first time the new configuration is loaded; accounts, sign-ins, posting times, clip lengths and
+    everything else stay. Settings saved before there was such a stamp count as made for something else.
+    """
+    local = load(data_root)
+    if not subject or not local or local.get("edition") == subject:
+        return local
+    kept = {k: v for k, v in local.items() if k not in STALE}
+    if isinstance(kept.get("ai"), dict):
+        kept["ai"] = {k: v for k, v in kept["ai"].items() if k != "direction"}
+    if isinstance(kept.get("publish"), dict):
+        kept["publish"] = {k: v for k, v in kept["publish"].items() if k != "platforms"}
+    if isinstance(kept.get("brand"), dict):
+        kept["brand"] = {k: v for k, v in kept["brand"].items() if k == "handle"}
+    kept["edition"] = subject
+    save(data_root, kept)
+    return kept
 
 
 # --- the posting key ----------------------------------------------------------

@@ -1,178 +1,130 @@
 # Clipper settings. Anything left out keeps its default (see clipper/config.py).
 # No secrets belong in this file.
 #
-# The model these settings implement:
-#   1. Gameplay-only GTA 6 videos are found online: no streamer on camera and
-#      nobody talking over the game.
-#   2. The highlights are cut out and sorted into sections: new findings, tricks,
-#      glitches and highlights.
-#   3. Each becomes a short vertical clip with a section badge and a credit to the
-#      channel it came from. The sound is the game's own; when characters speak,
-#      their lines appear as karaoke captions.
-#   4. Clips are posted to TikTok, Instagram, YouTube and Facebook four times a day,
-#      taking the sections in turn.
+# What these settings make the system do:
+#   1. Take footage of La Casa de Alofoke 3 from the show's official YouTube
+#      channel: the stream that is live now is recorded for half an hour at a
+#      time, and of each finished stream the most replayed stretches are taken.
+#   2. Find the moments worth clipping (arguments, romance, laughs, challenges,
+#      nominations and evictions) and cut each to about a minute and a half.
+#   3. Make each a vertical clip in Spanish: what is said as karaoke captions, a
+#      headline, a section badge and a credit to the show.
+#   4. Post them to TikTok, Instagram and Facebook four times a day. Not to
+#      YouTube: see [rights].
 
 [brand]
-name = "GTA 6 Clips"
-game = "GTA 6"
-handle = ""                      # your own handle, shown next to the credit, e.g. "@yourchannel"
+name = "Clips de La Casa de Alofoke"
+game = "La Casa de Alofoke 3"    # what is clipped: the name people search for
+kind = "show"                    # show: a programme with people on camera | gameplay: game footage with nobody on camera
+language = "es"                  # the language of titles, headlines, tags and on-screen notes
+about = "a Dominican reality show by Alofoke Media Group, broadcast live around the clock on YouTube from 23 November 2026 to 2 January 2027: housemates live together and are voted on by viewers"
+handle = ""                      # your own handle, shown next to the credit, e.g. "@tucanal"
 
 # ---------------------------------------------------------------------------
 # Sections. A clip goes to the section whose cue words appear in its title and
-# in what is said; with no clear signal it goes to "moments".
+# in what is said; with no clear signal it goes to "moments". With Claude set
+# up, Claude chooses the section from what it sees.
 # ---------------------------------------------------------------------------
 [[sections]]
-name = "findings"
-label = "NEW FINDING"
+name = "drama"
+label = "DRAMA"
+color = "#FF3B30"
+cues = ["pelea", "peleando", "discusión", "discusion", "discutiendo", "lío", "lio", "problema", "bulto", "insulto", "falta de respeto",
+        "me faltó", "no me hables", "cállate", "callate", "hipócrita", "hipocrita", "traición", "traicion", "mentira", "mentiroso", "mentirosa"]
+hashtags = ["#drama", "#pelea"]
+keyword = "Drama"                # what people search for; captions read "<title> | La Casa de Alofoke 3 Drama"
+
+[[sections]]
+name = "romance"
+label = "ROMANCE"
+color = "#FF2E93"
+cues = ["beso", "besó", "besaron", "me gusta", "te gusta", "enamorado", "enamorada", "amor", "novio", "novia", "pareja", "coqueteo",
+        "coqueteando", "celos", "celosa", "celoso", "cita"]
+hashtags = ["#romance", "#amor"]
+keyword = "Romance"
+
+[[sections]]
+name = "risas"
+label = "RISAS"
 color = "#FFE600"
-cues = ["easter egg", "secret", "hidden", "i found", "we found", "found a", "discovered", "did you know", "detail",
-        "nobody noticed", "reference", "never seen", "mystery", "bigfoot", "ufo", "alien", "ghost"]
-hashtags = ["#gta6secrets", "#gta6eastereggs"]
-keyword = "Secret"               # what people search for; captions read "<title> | GTA 6 Secret"
-youtube_playlist_id = ""         # optional: a playlist on your channel for this section
+cues = ["jajaja", "risa", "chiste", "relajo", "broma", "bromeando", "cómico", "comico", "me muero", "qué risa", "que risa", "vacilando"]
+hashtags = ["#humor", "#risas"]
+keyword = "Momentos Graciosos"
 
 [[sections]]
-name = "tricks"
-label = "TRICK"
+name = "retos"
+label = "RETO"
 color = "#00E0FF"
-cues = ["how to", "trick", "tip", "pro tip", "fastest way", "easy way", "easiest way", "unlock", "cheat", "shortcut",
-        "all you have to do", "you just need", "money fast", "best way"]
-hashtags = ["#gta6tips", "#gta6tricks"]
-keyword = "Tips"
-youtube_playlist_id = ""
+cues = ["reto", "prueba", "competencia", "dinámica", "dinamica", "juego", "ganó", "gano", "ganador", "ganadora", "perdió", "perdio", "premio", "castigo"]
+hashtags = ["#reto", "#competencia"]
+keyword = "Reto"
 
 [[sections]]
-name = "glitches"
-label = "GLITCH"
-color = "#7CFF4F"
-cues = ["glitch", "glitched", "bug", "bugged", "broken", "clipped through", "fell through", "under the map",
-        "out of bounds", "launched", "physics"]
-hashtags = ["#gta6glitch", "#gta6bugs"]
-keyword = "Glitch"
-youtube_playlist_id = ""
+name = "gala"
+label = "GALA"
+color = "#B388FF"
+cues = ["nominado", "nominada", "nominados", "nominación", "nominacion", "eliminado", "eliminada", "eliminación", "eliminacion", "expulsado",
+        "expulsada", "salvado", "salvada", "votos", "votación", "votacion", "líder", "lider", "abandona", "sale de la casa"]
+hashtags = ["#eliminacion", "#nominados"]
+keyword = "Gala"
 
 [[sections]]
 name = "moments"                 # the catch-all
-label = "HIGHLIGHT"
-color = "#FF2E93"
+label = "MOMENTO"
+color = "#7CFF4F"
 cues = []
-hashtags = ["#gta6highlights", "#gta6moments"]
-keyword = "Gameplay"
-youtube_playlist_id = ""
+hashtags = ["#momentos", "#viral"]
+keyword = "Momentos"
 
 # ---------------------------------------------------------------------------
 # Where footage comes from. One [[sources]] block per source.
-#   permission  on what basis the footage is used (the creator's clip policy, a
-#               campaign you joined, your own footage). Empty means none on file;
-#               the daily report lists these.
+#   permission  on what basis the footage is used. Empty means none on file.
 #   section     where its clips go unless their content clearly says otherwise.
-# ---------------------------------------------------------------------------
-
-# Gameplay-only videos: every source below takes only videos whose title says
-# they have no commentary, and each video is then checked for a streamer's
-# facecam and for commentator talk before it is used.
 #
-# Story playthroughs are left out by title ("walkthrough", "full game", "mission",
-# ...): they are hours long, most of what they hold is cutscenes and plot, and
-# they crowd out the free-roam, chase and discovery videos these clips are for.
-# Take the words out of title_none to allow them.
+# Only the show's own channel is used. Other channels' videos about the show
+# (reactions, summaries, other clippers) carry those channels' own work, which
+# the production's permission does not cover.
 #
 # YouTube refuses automated downloads from cloud machines, so these sources
 # produce clips only when the run happens on a home connection.
+# ---------------------------------------------------------------------------
 
+# The show's streams: the one on air now, and the finished ones.
 [[sources]]
 type = "ytdlp"
-url = "https://www.youtube.com/results?search_query=gta+6+no+commentary+gameplay&sp=EgIIAw%253D%253D"
-title_any = ["no commentary", "no talking", "gameplay only", "raw gameplay"]
-title_none = ["reaction", "reacts", "live", "stream", "podcast", "review", "trailer", "leak",
-              "walkthrough", "full game", "mission", "ending", "cutscene", "movie"]
+url = "https://www.youtube.com/@Alofokeradioshow/streams"
+title_any = ["casa de alofoke", "la casa 3"]  # the channel streams other programmes too
+title_none = []
 section = "moments"
-min_views = 2000
-min_minutes = 3
-max_minutes = 240
-look_at = 40
+creator = "Alofoke Radio Show"   # as the credit names it
+permission = "Alofoke Media Group's public statement for season 3: clips may be shared and monetized on Facebook, Instagram, TikTok and X; not on YouTube"
+newest = true                    # the newest streams first, as the channel lists them
+live_minutes = 30                # the stream on air now: record the next half hour of it
+windows = 3                      # a finished stream: three stretches per run, the most replayed first
+window_minutes = 6
+min_views = 0
+min_minutes = 0
+max_minutes = 0                  # no limit: a day's stream runs for hours
+look_at = 12
+max_items = 4
+
+# The channel's uploads about the show (interviews, recaps, hidden cameras).
+[[sources]]
+type = "ytdlp"
+url = "https://www.youtube.com/@Alofokeradioshow/videos"
+title_any = ["casa de alofoke", "la casa 3"]
+title_none = []
+section = "moments"
+creator = "Alofoke Radio Show"
+permission = "Alofoke Media Group's public statement for season 3: clips may be shared and monetized on Facebook, Instagram, TikTok and X; not on YouTube"
+newest = true
+windows = 2
+window_minutes = 6
+min_views = 0
+min_minutes = 1
+max_minutes = 0
+look_at = 12
 max_items = 2
-max_hours = 0.5                  # only the first half hour of a long video is fetched
-
-[[sources]]
-type = "ytdlp"
-url = "https://www.youtube.com/results?search_query=gta+6+free+roam+open+world+no+commentary&sp=EgIIAw%253D%253D"
-title_any = ["no commentary", "no talking", "gameplay only", "raw gameplay"]
-title_none = ["reaction", "reacts", "live", "stream", "podcast", "review", "trailer", "leak",
-              "walkthrough", "full game", "mission", "ending", "cutscene", "movie"]
-section = "moments"
-min_views = 500
-min_minutes = 3
-max_minutes = 240
-look_at = 40
-max_items = 1
-max_hours = 0.5
-
-[[sources]]
-type = "ytdlp"
-url = "https://www.youtube.com/results?search_query=gta+6+police+chase+no+commentary&sp=EgIIAw%253D%253D"
-title_any = ["no commentary", "no talking", "gameplay only", "raw gameplay"]
-title_none = ["reaction", "reacts", "live", "stream", "podcast", "review", "trailer", "leak",
-              "walkthrough", "full game", "mission", "ending", "cutscene", "movie"]
-section = "moments"
-min_views = 500
-min_minutes = 1
-max_minutes = 60
-look_at = 40
-max_items = 1
-max_hours = 0.5
-
-[[sources]]
-type = "ytdlp"
-url = "https://www.youtube.com/results?search_query=gta+6+easter+egg+no+commentary&sp=EgIIAw%253D%253D"
-title_any = ["no commentary", "no talking", "gameplay only", "raw gameplay"]
-title_none = ["reaction", "reacts", "live", "stream", "podcast", "review", "trailer", "leak",
-              "walkthrough", "full game", "mission", "ending", "cutscene", "movie"]
-section = "findings"
-min_views = 200
-min_minutes = 1
-max_minutes = 30
-look_at = 40
-max_items = 1
-
-[[sources]]
-type = "ytdlp"
-url = "https://www.youtube.com/results?search_query=gta+6+secret+location+no+commentary&sp=EgIIAw%253D%253D"
-title_any = ["no commentary", "no talking", "gameplay only", "raw gameplay"]
-title_none = ["reaction", "reacts", "live", "stream", "podcast", "review", "trailer", "leak",
-              "walkthrough", "full game", "mission", "ending", "cutscene", "movie"]
-section = "findings"
-min_views = 200
-min_minutes = 1
-max_minutes = 30
-look_at = 40
-max_items = 1
-
-[[sources]]
-type = "ytdlp"
-url = "https://www.youtube.com/results?search_query=gta+6+how+to+no+commentary&sp=EgIIAw%253D%253D"
-title_any = ["no commentary", "no talking", "gameplay only", "raw gameplay"]
-title_none = ["reaction", "reacts", "live", "stream", "podcast", "review", "trailer", "leak",
-              "walkthrough", "full game", "mission", "ending", "cutscene", "movie"]
-section = "tricks"
-min_views = 200
-min_minutes = 1
-max_minutes = 30
-look_at = 40
-max_items = 1
-
-[[sources]]
-type = "ytdlp"
-url = "https://www.youtube.com/results?search_query=gta+6+glitch+no+commentary&sp=EgIIAw%253D%253D"
-title_any = ["no commentary", "no talking", "gameplay only", "raw gameplay"]
-title_none = ["reaction", "reacts", "live", "stream", "podcast", "review", "trailer", "leak",
-              "walkthrough", "full game", "mission", "ending", "cutscene", "movie"]
-section = "glitches"
-min_views = 200
-min_minutes = 1
-max_minutes = 30
-look_at = 40
-max_items = 1
 
 # Your own recordings: drop video files into clipper/inbox/.
 [[sources]]
@@ -180,12 +132,34 @@ type = "folder"
 path = "inbox"
 permission = "own footage"
 
-# Gameplay only: nobody on camera, nobody talking over the game.
+# What a source added in the app (Settings, "Sources") takes: a search, or the
+# address of a channel page, a playlist or a video.
+[search]
+title_any = ["casa de alofoke", "la casa 3"]
+title_none = ["reaccion", "reacción", "reaction", "reaccionando", "resumen", "analisis", "análisis", "opinion", "opinión"]   # other people's takes on the show
+this_week = true
+min_views = 0
+max_minutes = 0
+look_at = 12
+max_items = 2
+newest = true
+live_minutes = 30
+windows = 2
+window_minutes = 6
+
+# A show is people on camera talking, so the gameplay-only filters are off.
 [filters]
-no_facecam = true                # leave out footage with a streamer's webcam on it
-no_commentary = true             # leave out footage where someone talks about the game over it
-no_cutscenes = true              # leave out story cutscenes (the game shows them with black bars above and below)
-require_speech = false           # clips may have no speech at all
+no_facecam = false               # (gameplay) leave out footage with a streamer's webcam on it
+no_commentary = false            # (gameplay) leave out footage where someone talks about the game over it
+no_cutscenes = false             # (gameplay) leave out story cutscenes
+require_speech = true            # a clip needs people talking in it
+
+# What goes with every clip so that it is found.
+[seo]
+hashtags = ["#lacasadealofoke", "#lacasadealofoke3", "#alofoke", "#casadealofoke", "#santiagomatias", "#realityshow", "#republicadominicana", "#dominicanos"]
+youtube_tags = ["la casa de alofoke 3", "la casa de alofoke", "casa de alofoke", "alofoke", "alofoke radio show", "reality show dominicano"]
+youtube_category = "24"          # Entertainment
+fan_channel_note = "Canal de fans. Clips de La Casa de Alofoke 3, de Alofoke Media Group. No es un canal oficial."
 
 # Claude, built in. It runs when Claude can be reached: with an Anthropic API key
 # saved in the app (Accounts) or given as ANTHROPIC_API_KEY, or through Amazon
@@ -193,7 +167,7 @@ require_speech = false           # clips may have no speech at all
 #   scout  for each long video, Claude is shown frames from the whole video, what
 #          is said and where the sound gets loud, and picks the moments to clip.
 #   edit   for each clip, Claude is shown frames from it, decides whether it is
-#          pure gameplay worth posting, moves the cut to where the action starts,
+#          worth posting, moves the cut to where the exchange starts,
 #          and writes the title, the headline, the search tags and on-screen notes.
 # Without Claude, the loudness-based finder and rule-based titles are used.
 [ai]
@@ -212,11 +186,19 @@ max_frames = 100                 # frames of a whole video shown to the scout
 margin = 15                      # seconds before and after a clip the editor may move the cut into
 callouts = true                  # short on-screen notes where nothing is said
 # What the channel wants, in plain words. Change it in the app (Accounts, Claude).
-direction = "Chases that escalate, stunts, crashes, fights that turn, glitches, secrets and details people have not seen, and tricks that are useful. Nothing from the story."
+direction = "Arguments that escalate, confessions, flirting and kisses, jokes that land, challenges won or lost, nominations and evictions, surprise guests. Moments someone who did not watch the stream can follow."
 
+# On what terms the footage is used. Alofoke Media Group said publicly, in a statement signed by its
+# CEO Santiago Matías before season 3, that creators and clippers may share and monetize clips of the
+# show on Facebook, Instagram, TikTok and X, under each platform's own rules; and that this does not
+# apply to YouTube, where the show stays with the official channel (reported by Acento, El Nuevo Diario
+# and De Último Minuto, November 2026). So no clip of the show is ever sent to YouTube from here.
 [rights]
-block_channels = ["Rockstar Games", "Take-Two Interactive"]   # never taken from
-credit_format = "Credit: {creator}"                           # on the clip and in every caption
+block_channels = []                                           # channels never taken from
+credit_format = "Crédito: {creator}"                          # on the clip and in every caption
+not_on = ["youtube"]
+not_on_why = "Alofoke's permission for clips covers Facebook, Instagram, TikTok and X, not YouTube, where the show stays with the official channel"
+standing = { "Alofokeradioshow" = "Alofoke Media Group's public statement for season 3: clips may be shared and monetized on Facebook, Instagram, TikTok and X; not on YouTube", "Alofoke Radio Show" = "Alofoke Media Group's public statement for season 3: clips may be shared and monetized on Facebook, Instagram, TikTok and X; not on YouTube" }
 
 # Clip length: about a minute and a half. TikTok only pays for videos longer than
 # one minute, and YouTube Shorts and Instagram Reels stop at three minutes.
@@ -224,6 +206,8 @@ credit_format = "Credit: {creator}"                           # on the clip and 
 min_len = 85                     # seconds, for passages cut from long videos
 max_len = 95
 max_per_source = 3
+hype_words = ["diablo", "no puede ser", "mira eso", "qué fue", "que fue", "ay dios", "dios mío", "dios mio", "increíble", "increible", "cállate", "callate",
+              "espérate", "esperate", "en serio", "de verdad", "tú estás loco", "tu estas loco", "jajaja", "wow", "omg", "no way", "oh my god"]
 whole_clip_min = 80              # a short video is used whole only if it is at least this long...
 whole_clip_max = 100             # ...and at most this long
 
@@ -255,7 +239,7 @@ max_days_ahead = 3               # extra good clips fill the following days
 # service (Upload-Post) when a key for that is saved.
 [publish]
 mode = "dry_run"                 # dry_run: a run posts nothing by itself. live: finished clips go into the outbox
-platforms = ["tiktok", "instagram", "youtube", "facebook"]
+platforms = ["tiktok", "instagram", "facebook"]   # not YouTube: see [rights]
 hold_for_review = true           # finished clips wait in the app until you post them; false queues them by itself
 youtube_privacy = "public"       # public, unlisted or private
 youtube_notify = true            # tell subscribers about each upload

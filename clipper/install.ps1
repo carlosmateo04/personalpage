@@ -151,7 +151,7 @@ function Install-Clipper {
         $link.TargetPath = Join-Path $root 'Clipper.cmd'
         $link.WorkingDirectory = $root
         $link.WindowStyle = 7   # start minimised; the app itself opens in the browser
-        $link.Description = 'Clipper: make GTA 6 clips and post them'
+        $link.Description = 'Clipper: make clips of the show and post them'
         $link.Save()
     } catch {
         Write-Host 'Could not create the desktop shortcut; open Clipper.cmd in the install folder instead.'
@@ -161,7 +161,7 @@ function Install-Clipper {
     $env:CLIPPER_MODELS = Join-Path $root 'models'
     Push-Location $app
     try {
-        Step 'Speech model (about 480 MB, first time only) and health check'
+        Step 'Speech model (about 490 MB, first time only) and health check'
         Invoke-Step 'setup' { & $py -m clipper setup }
         Invoke-Step 'the health check' { & $py -m clipper doctor }
 

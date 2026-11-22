@@ -60,7 +60,19 @@ def unpermit(cfg: Config, channel: str) -> None:
 
 
 def permission_for(cfg: Config, channel: str) -> str:
-    return _load(cfg)["permissions"].get(key(channel), {}).get("note", "") if channel else ""
+    """On what basis a channel's footage is used: what the owner put on file, else what stands in the configuration."""
+    if not channel:
+        return ""
+    filed = _load(cfg)["permissions"].get(key(channel), {}).get("note", "")
+    return filed or next((str(note) for name, note in cfg.rights.standing.items() if key(name) == key(channel)), "")
+
+
+def barred(cfg: Config, rec: dict) -> dict[str, str]:
+    """The platforms a clip may not go to by the terms its footage is used on: {platform: why}. Own footage goes anywhere."""
+    if "own" in str(rec.get("permission", "")).lower():
+        return {}
+    why = cfg.rights.not_on_why or "the owner of the footage does not allow it there"
+    return {name: why for name in cfg.rights.not_on}
 
 
 def is_blocked(cfg: Config, channel: str) -> str:

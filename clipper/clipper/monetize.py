@@ -231,6 +231,9 @@ def check(cfg: Config, rec: dict) -> dict[str, list[dict[str, str]]]:
     meta = rec.get("meta") or {}
     seen = rec.get("seen") or {}
     reviewed = bool(rec.get("review"))
+    from . import rights  # (rights reads the ledger's neighbours; imported here to keep this module light)
+
+    terms = rights.barred(cfg, rec)
     out: dict[str, list[dict[str, str]]] = {}
     for name in cfg.publish.platforms:
         if name not in NAMES:
@@ -240,6 +243,10 @@ def check(cfg: Config, rec: dict) -> dict[str, list[dict[str, str]]]:
         def add(rule: str, level: str, text: str) -> None:
             lines.append({"rule": rule, "level": level, "text": text})
 
+        if name in terms:  # the footage's owner does not allow it on this platform: nothing else matters there
+            add("terms", BROKEN, terms[name])
+            out[name] = lines
+            continue
         shown, _ = variants.view(rec, name)
         start, length = float(shown["start"]), float(shown["end"]) - float(shown["start"])
         offset = start - float(rec["start"])
@@ -320,6 +327,9 @@ def check(cfg: Config, rec: dict) -> dict[str, list[dict[str, str]]]:
             add("original", OK, "your own footage")
         elif rec.get("voiceover"):
             add("original", OK, "your own commentary is on it")
+        elif rec.get("permission"):
+            add("original", RISK, f"used with permission ({str(rec['permission'])[:90]}), which keeps it up; the platform's own programme still pays only "
+                                  "for videos with something of yours added, such as your commentary")
         else:
             add("original", RISK, "another channel's footage with captions and a headline: not paid as original without your own commentary or footage")
         out[name] = lines

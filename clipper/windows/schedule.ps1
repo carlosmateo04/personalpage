@@ -1,7 +1,9 @@
 # Switches the daily run on or off. Double-click daily-on.cmd or daily-off.cmd.
 # The run happens every day at the given time while you are signed in; if the computer
-# was off or asleep at that time, it runs once it is back on.
-param([switch]$Off, [string]$At = '06:00')
+# was off or asleep at that time, it runs once it is back on. With -Every it happens again
+# every so many hours through the day: a show that is on air around the clock has new
+# moments all day.
+param([switch]$Off, [string]$At = '06:00', [int]$Every = 0)
 
 $name = 'Clipper daily run'
 $poster = 'Clipper posting'
@@ -15,8 +17,12 @@ if ($Off) {
 
 $script = Join-Path $PSScriptRoot 'run.ps1'
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$script`" -Daily"
-$trigger = New-ScheduledTaskTrigger -Daily -At $At
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 6)
+if ($Every -ge 1 -and $Every -lt 24) {
+    $trigger = New-ScheduledTaskTrigger -Once -At $At -RepetitionInterval (New-TimeSpan -Hours $Every) -RepetitionDuration (New-TimeSpan -Days 7300)
+} else {
+    $trigger = New-ScheduledTaskTrigger -Daily -At $At
+}
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 6)
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
 
 # The poster: every 15 minutes it sends the posts whose time has come (TikTok and Instagram cannot hold a
@@ -32,7 +38,8 @@ $postTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -Repe
 $postSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1)
 Register-ScheduledTask -TaskName $poster -Action $postAction -Trigger $postTrigger -Settings $postSettings -Force | Out-Null
 
-Write-Host "The daily run is switched on: every day at $At."
+if ($Every -ge 1 -and $Every -lt 24) { Write-Host "The run is switched on: every $Every hours, starting at $At." }
+else { Write-Host "The daily run is switched on: every day at $At." }
 Write-Host 'Posts whose time has come are sent every 15 minutes while this computer is on.'
 
 Write-Host "Clips appear in $(Join-Path $PSScriptRoot 'data\out'), a log of each run in $(Join-Path $PSScriptRoot 'data\logs')."

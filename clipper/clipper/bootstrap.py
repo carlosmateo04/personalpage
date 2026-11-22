@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
-ASR = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
+ASR = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"  # the multilingual model: Spanish, English and 23 more
 TAGGER_BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/audio-tagging-models"
 TAGGER = "sherpa-onnx-zipformer-small-audio-tagging-2024-04-15"
 MODULES = {  # import name -> what to install
@@ -93,7 +93,7 @@ def fetch(url: str, dest: Path, tries: int = 8) -> None:
 def ensure_models(folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     if not (folder / ASR / "encoder.int8.onnx").exists():
-        print("downloading the speech model (about 480 MB)")
+        print("downloading the speech model (about 490 MB)")
         archive = folder / "asr.tar.bz2"
         fetch(f"{BASE}/{ASR}.tar.bz2", archive)
         with tarfile.open(archive, "r:bz2") as tar:

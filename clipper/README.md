@@ -1,48 +1,76 @@
 # Clipper
 
-Turns long gameplay or stream footage into short vertical clips with karaoke
-captions and schedules them on TikTok, Instagram Reels, YouTube Shorts and
-Facebook Reels, several times a day.
+Turns the live broadcast of **La Casa de Alofoke 3** into short vertical clips
+in Spanish, with karaoke captions, and posts them on TikTok, Instagram Reels
+and Facebook Reels several times a day.
 
 ```
-footage -> transcript -> best moments -> quality checks -> automatic review
-        -> titles + hashtags -> vertical render with captions -> posting slots -> report
+the show's channel -> record / most replayed stretches -> transcript -> best moments
+        -> Claude: keep, cut, title -> vertical render with captions -> posting slots -> report
 ```
 
 The stages in order, the settings each one runs with, and how this compares
-with published clipping systems: `ARCHITECTURE.md`.
+with published clipping systems: `ARCHITECTURE.md`. Setting it up and running
+it as a business: `ACCOUNTS.md`.
 
 ## The model
 
-Gameplay-only GTA 6 videos are found online, the highlights are cut out, sorted
-into sections and posted as short vertical clips:
+1. **Take.** Each run goes to the show's official YouTube channel
+   (`@Alofokeradioshow`): the stream that is on air is recorded for half an
+   hour from that moment, and of each finished stream the stretches viewers
+   replayed most are downloaded, six minutes each, a few per run. Only videos
+   whose title names the show are taken; the channel has other programmes.
+2. **Hear.** What is said is written down, word by word with its timing, by a
+   multilingual speech model on this computer (Spanish with its accents).
+3. **Find.** Claude is shown each recording as a storyboard with what is said
+   and picks the moments worth a clip: an argument that escalates, a
+   confession, a flirt, a joke that lands, a challenge, a nomination. Without
+   Claude a loudness-based finder does it.
+4. **Sort.** Every clip is filed under a section: drama, romance, risas, retos,
+   gala or momentos. It gets that section's badge and hashtags.
+5. **Edit.** Claude checks each clip, moves the cut to where the exchange
+   starts, and writes the title, headline, search tags and on-screen notes in
+   Spanish. It names a person only when the name is said or shown.
+6. **Credit.** The show is named on the clip and in every caption.
+7. **Post.** Four clips a day on TikTok, Instagram and Facebook.
 
-1. **Grab.** Each run lists the sources in `config.toml` (YouTube searches for
-   no-commentary gameplay, or files in `inbox/`) and filters them by title,
-   views and length before anything is downloaded.
-2. **Gameplay only.** A video with a streamer on camera or someone talking over
-   the game is left out (see below).
-3. **Cut.** A long video goes through the moment finder, which reacts to loud
-   action, fast talking and the sections' cue words; it works on footage with
-   no speech at all. A short clip (up to 62 s) is used whole. A guide of a few
-   minutes with no standout moment gives its last stretch.
-4. **Sort.** Every clip is filed under a section: new findings, tricks, glitches
-   or highlights. It gets that section's badge, hashtags and playlist.
-5. **Credit.** The channel the footage came from is named on the clip and in
-   every caption, with a link to the original in the YouTube description.
-6. **Post.** Four clips a day on four platforms, the sections taking turns.
+## On what terms the footage is used
 
-The sound is the game's own. When characters speak, their lines appear as
-karaoke captions; a clip with no speech has none.
+Alofoke Media Group said publicly before season 3, in a statement signed by
+its CEO Santiago Matías, that creators and clippers may share and monetize
+clips of the show on **Facebook, Instagram, TikTok and X**, under each
+platform's own rules. It also said this **does not apply to YouTube**, where
+the show stays with the official channel
+([Acento](https://acento.com.do/entretenimientos/alofoke-anuncia-la-casa-de-alofoke-3-y-permitira-monetizar-contenidos-del-reality-en-redes-sociales-9771928.html),
+[El Nuevo Diario](https://elnuevodiario.com.do/alofoke-anuncia-la-casa-de-alofoke-3-y-permitira-monetizar-sus-contenidos-en-redes-sociales/),
+[De Último Minuto](https://deultimominuto.com/entretenimiento/casa-alofoke-3-estreno-noviembre/)).
 
-Clips are other people's footage unless a source says otherwise. `permission`
-on a source records the basis for using it; the daily report lists footage used
-with none on file. Each platform decides for itself whether reposted clips are
-recommended or paid for.
+What the system does with that (`[rights]` in `config.toml`):
+
+- **No clip of the show is ever sent to YouTube**, whatever is ticked in the
+  settings. The clip says why. Footage of your own is not affected.
+- Only the show's own channel is a source. Other channels' videos about the
+  show carry those channels' own work, which the statement does not cover.
+- Every clip carries the statement as its permission on file.
+
+What the statement does not settle: music played in the house belongs to its
+labels and can still be claimed, and each platform's own programme still pays
+only for videos it counts as original. Your own commentary on a clip is what
+meets that (see ACCOUNTS.md).
+
+## Clipping something else
+
+Nothing in the code is tied to this show. `[brand]` in `config.toml` says what
+is clipped (`game`), what kind of footage it is (`kind = "show"` for people on
+camera, `"gameplay"` for game footage with nobody on camera, which switches
+the gameplay-only filter below on), and the language of the text (`language`).
+Sections, sources, hashtags and the terms of use are the rest of that file.
+Settings saved in the app for a previous subject (its searches, its filters)
+are let go of the first time a new one is loaded; accounts and sign-ins stay.
 
 ## Gameplay-only filter
 
-`[filters]` in `config.toml`, on by default. Three layers:
+`[filters]` in `config.toml`. Off for a show, which is people on camera talking; on for `kind = "gameplay"`. Three layers:
 
 - **Title.** Each online source only takes videos whose title says "no
   commentary" (or similar) and none of "reaction", "live", "stream", ...
@@ -73,8 +101,8 @@ video as sheets of small frames, each with its time written on it (one frame
 every 5 to 20 seconds, up to `ai.max_frames`), what is said with times, where
 the sound stands out, and the stretches the loudness finder would clip. It
 answers with the moments to clip, each with start and end, section, title,
-headline, a reason and a score, or says that the video cannot be used (a
-streamer on camera, not gameplay). Its picks are fitted to the clip length,
+headline, a reason and a score, or says that the video cannot be used (for
+the show: not the show itself, such as someone reacting to it). Its picks are fitted to the clip length,
 kept apart, and then go through the same checks as any candidate.
 
 **Editor: checking and editing each clip.** For each planned clip Claude is
@@ -152,7 +180,7 @@ small module that keeps its own JSON file in `state/`:
 |---|---|---|
 | Going live | `launch.py` | The steps to a live channel, each read off what is really there |
 | Commentary | `pipeline.set_voiceover`, `ui.html` | The owner's voice recorded in the app and put on every version of a clip; Claude drafts what to say |
-| Own gameplay | `settings.overlay`, `intake._folder` | Capture folders as sources of own footage; a file still recording waits |
+| Own recordings | `settings.overlay`, `intake._folder` | Capture folders as sources of own footage; a file still recording waits |
 | Money | `money.py` | Income and costs, typed in or worked out; a sheet per year |
 | Progress | `progress.py` | Followers and views against each programme's bar |
 | What works | `learn.py` | Views weight the ranking of candidates and are told to Claude |
@@ -197,7 +225,7 @@ each platform allows and how to connect it.
 
 ## Story playthroughs and cutscenes are left out
 
-Found by running on real GTA 6 footage: most of what a "no commentary" search
+For `kind = "gameplay"` only; off for the show. Found by running on real GTA 6 footage: most of what a "no commentary" search
 returns is full story walkthroughs, hours long, and the loudest moments in them
 are cutscenes, which give the plot away. Two things keep them out:
 
@@ -209,9 +237,9 @@ are cutscenes, which give the plot away. Two things keep them out:
 
 ## Search check
 
-Every caption names the game and what people search for in that section
-(`keyword` in `[[sections]]`): "Police car launches off the pier | GTA 6 Glitch".
-The game's main hashtag (the first in `seo.hashtags`) is on every clip, followed
+Every caption names the show and what people search for in that section
+(`keyword` in `[[sections]]`): "Se arma la discusión por la comida | La Casa de Alofoke 3 Drama".
+The show's main hashtag (the first in `seo.hashtags`) is on every clip, followed
 by the section's and a rotating pick from the rest.
 
 Before a clip can be posted, `metadata.proof` checks its text: the title says
@@ -429,12 +457,21 @@ the real services, as of this writing:
   and a Console account; the first sign-in on the user's computer is the test.
   The Windows test machine checks that the installer fetches the real tool and
   that it has the commands the app runs.
+- **La Casa de Alofoke 3:** the show starts on 23 November 2026, after this
+  was built, so nothing has been run on its footage. The channel's listing was
+  read for real (the premiere was listed as upcoming); recording a live stream
+  and downloading the most replayed stretches are tested against a stand-in
+  only, because YouTube refuses downloads from the machine this was built on.
+  The speech model was tried on a clear Spanish sample, not on several
+  Dominicans talking at once, where it will make more mistakes. The
+  production's statement was read in press reports, not in its own text.
 - **The rules for being paid:** read from the platforms' pages through web
   search and press reports, because those pages could not be opened from the
   machine this was built on; YouTube's seconds for graphic violence come from
   press reports of its September 2026 update. Whether Claude spots a graphic
   moment or a watermark in real footage has not been seen with a real key.
-  The music listener was run on two real GTA 6 videos and heard music in both.
+  The music listener was run on two real gameplay videos (from before the
+  system was turned to the show) and heard music in both.
 - **Followers, earnings and comments:** written from the platforms' API
   references as remembered, not re-read (their pages cannot be opened from the
   machine this was built on), and run against stand-ins only. The further
@@ -461,9 +498,9 @@ the real services, as of this writing:
 - **Downloading from YouTube:** refused by its bot check from the cloud machine
   this was built on (finding videos there works). On a home connection one
   video has been fetched. `check` tries both.
-- **Real footage:** two real GTA 6 videos were clipped end to end with the
-  rule-based finder (which is how the cutscene check and the story-playthrough
-  rule came about); not yet with Claude doing the picking.
+- **Real footage:** before the system was turned to the show, two real
+  gameplay videos were clipped end to end with the rule-based finder; not yet
+  with Claude doing the picking, and not yet any footage of the show.
 
 ## Font
 

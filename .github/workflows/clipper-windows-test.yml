@@ -116,7 +116,7 @@ jobs:
           $env:CLIPPER_DATA = Join-Path $root 'data'
           $inbox = Join-Path $env:CLIPPER_DATA 'inbox'
           New-Item -ItemType Directory -Force -Path $inbox | Out-Null
-          $sample = Join-Path $env:CLIPPER_MODELS 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8\test_wavs\0.wav'
+          $sample = Join-Path $env:CLIPPER_MODELS 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8\test_wavs\en.wav'
           # A 30 s test video with real speech on it, used whole like a short clip.
           ffmpeg -y -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=30" -stream_loop 3 -i $sample -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -shortest (Join-Path $inbox 'sample clip.mp4')
           if ($LASTEXITCODE -ne 0) { throw 'could not make the test video' }
@@ -175,6 +175,11 @@ jobs:
           if ($poster.Actions[0].Execute -notlike '*pythonw.exe') { throw 'the posting task does not run without a window' }
           $run = Start-Process -FilePath $poster.Actions[0].Execute -ArgumentList $poster.Actions[0].Arguments -WorkingDirectory $poster.Actions[0].WorkingDirectory -PassThru -Wait
           if ($run.ExitCode -ne 0) { throw "the posting command failed with exit code $($run.ExitCode)" }
+          # Several runs a day, for a show that is on air around the clock.
+          powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'schedule.ps1') -At '06:30' -Every 4
+          $every = (Get-ScheduledTask -TaskName 'Clipper daily run').Triggers[0].Repetition.Interval
+          Write-Host "the run repeats every: $every"
+          if ($every -ne 'PT4H') { throw "the run was not set to repeat every four hours (got '$every')" }
           powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'schedule.ps1') -Off
           if (Get-ScheduledTask -TaskName 'Clipper daily run' -ErrorAction SilentlyContinue) { throw 'the daily task was not removed' }
           if (Get-ScheduledTask -TaskName 'Clipper posting' -ErrorAction SilentlyContinue) { throw 'the posting task was not removed' }

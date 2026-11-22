@@ -262,6 +262,18 @@ def remove_account(cfg: Config, ident: str) -> None:
             settings.update(cfg.data_root, {"ai": {"account": "", "provider": "anthropic", "login_profile": "", "aws_profile": ""}})
 
 
+LANGUAGES = {"es": "Spanish", "en": "English", "pt": "Portuguese", "fr": "French"}
+
+
+def language_note(cfg: Config, public: str, private: str) -> str:
+    """Which language Claude writes in: what viewers read in the channel's language, what the owner reads in English."""
+    if cfg.brand.language == "en":
+        return ""
+    name = LANGUAGES.get(cfg.brand.language, cfg.brand.language)
+    return (f"\n\nLanguage: write {public} in {name}, the everyday {name} this audience writes and searches in, spelt correctly "
+            f"(accents, and \u00bf \u00a1 where {name} uses them). Write {private} in English: only the channel's owner reads those.")
+
+
 # --- asking ---------------------------------------------------------------------
 
 def image(path: Path) -> dict[str, Any]:

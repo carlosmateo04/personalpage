@@ -85,7 +85,8 @@ def _lookup(b: _Bench) -> Outcome:
             return PROBLEM, f"{site} is refusing automated requests from this computer (its bot check). Try again later or from another connection."
         return PROBLEM, f"{site} listed nothing {what}. {err[-200:]}".strip()
     good = [e for e in entries if intake.wanted(src, e)]
-    b.candidate = {**(good[0] if good else entries[0]), "_site": site}
+    finished = [e for e in good if e.get("duration")]  # a stream that is on air or still to come has no length yet and cannot be sampled
+    b.candidate = {**((finished or good or entries)[0]), "_site": site}
     if not good:
         return OK, f"{site} listed {len(entries)} videos {what}; none pass the title, views and length rules right now"
     return OK, f'{site} listed {len(entries)} videos {what}; {len(good)} pass the title, views and length rules, e.g. "{str(good[0].get("title"))[:60]}"'
@@ -119,7 +120,7 @@ def _fetch(b: _Bench) -> Outcome:
 
 def _clip(b: _Bench) -> Outcome:
     cfg, began = b.cfg, time.time()
-    speech = cfg.models_dir / transcribe.ASR_DIR / "test_wavs" / "0.wav"
+    speech = transcribe.sample(cfg)
     sound = ["-i", str(speech)] if speech.exists() else ["-f", "lavfi", "-i", "sine=frequency=440:duration=8"]
     source = b.folder / "pattern.mp4"
     try:

@@ -3,6 +3,10 @@
 Voice activity detection splits the audio into speech runs; each run is decoded
 with the NVIDIA Parakeet model through sherpa-onnx (CPU only, about 10x real time
 on four cores). The result is cached next to the audio.
+
+The model is the multilingual one (Parakeet TDT 0.6b v3: Spanish, English and 23
+other European languages); it tells the language by itself and writes accents
+and punctuation.
 """
 
 from __future__ import annotations
@@ -16,7 +20,8 @@ import soundfile as sf
 
 from .config import Config
 
-ASR_DIR = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
+ASR_DIR = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
+SAMPLES = {"es": "es.wav", "en": "en.wav"}  # short recordings that come with the model, used by the system check
 VAD_FILE = "silero_vad.onnx"
 RATE = 16000
 _PUNCT = set(".,!?;:")
@@ -31,6 +36,11 @@ class Word:
 
 class TranscribeError(RuntimeError):
     pass
+
+
+def sample(cfg: Config) -> Path:
+    """A few seconds of speech in the channel's language, for trying the pipeline without a real video."""
+    return cfg.models_dir / ASR_DIR / "test_wavs" / SAMPLES.get(cfg.brand.language, "en.wav")
 
 
 def models_present(cfg: Config) -> bool:

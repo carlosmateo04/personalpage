@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Make a channel avatar (800x800) and banner (2560x1440) from a name and a tagline.
-# Usage: ./brand.sh "Leonida Clips" "UNOFFICIAL FAN CHANNEL"
+# Usage: ./brand.sh "La Casa Clips" "CANAL DE FANS NO OFICIAL"
 set -euo pipefail
 cd "$(dirname "$0")"
-NAME="${1:-Leonida Clips}"
-TAG="${2:-UNOFFICIAL FAN CHANNEL}"
+NAME="${1:-La Casa Clips}"
+TAG="${2:-CANAL DE FANS NO OFICIAL}"
 FONT="assets/fonts/Montserrat-ExtraBold.ttf"
 OUT="assets/brand"
 mkdir -p "$OUT"

@@ -113,8 +113,8 @@ def build(cfg: Config, cand: Candidate, clip_id: str, creator: str, section: Sec
     else:
         quote = given if len(given.split()) >= 2 else f"{game} {section.label.title()}"
     variant = _pick(clip_id, 3)
-    if creator and said and variant == 1 and creator.lower() not in quote.lower() and not cfg.filters.no_commentary:
-        title = f"{creator}: {quote}"  # a streamer's own words; in gameplay-only footage the speaker is a game character
+    if creator and said and variant == 1 and creator.lower() not in quote.lower() and not cfg.filters.no_commentary and cfg.brand.kind != "show":
+        title = f"{creator}: {quote}"  # a streamer's own words; in gameplay the speaker is a game character, in a show one of many people
     elif variant == 2 and not _names(quote, game):
         title = f"{quote} ({game})"
     else:

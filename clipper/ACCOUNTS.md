@@ -11,7 +11,7 @@ read on 20 November 2026; they decide what "connected directly" can mean.
 
 | | Directly, with your own app | Through the posting service (Upload-Post, paid) |
 |---|---|---|
-| YouTube | Public uploads, scheduled by YouTube itself | Yes |
+| YouTube | Not used for La Casa de Alofoke 3: the production's permission for clips does not cover YouTube | Not used |
 | Facebook | Page reels and videos, scheduled by Facebook itself | Yes |
 | Instagram | Reels, sent when their time comes (this computer must be on) | Yes |
 | TikTok | A draft in your TikTok inbox, a private post, or (once TikTok has audited your app) a public post | Public posts |
@@ -22,6 +22,24 @@ service" for a platform where you prefer the service.
 The redirect addresses below carry the port the app runs on: 8765, unless
 something else on the computer already uses it, in which case the app takes
 the next free one. The Accounts tab always shows the exact address to register.
+
+## La Casa de Alofoke 3: what you may post where
+
+Alofoke Media Group's statement for season 3 lets clippers share and monetize
+clips on Facebook, Instagram, TikTok and X, under each platform's rules, and
+keeps YouTube for the official channel. So:
+
+- Connect **TikTok, Facebook and Instagram**. Skip YouTube: Clipper never
+  sends a clip of the show there, and the YouTube block on the Accounts tab
+  says so.
+- X is allowed by the statement but Clipper has no connection to it; post
+  there by hand if you want it.
+- Keep a copy of the statement (a screenshot or the link) yourself. Under
+  Business, Rights, the permission is already on file for the show's channel.
+- For a show that is on air around the clock, set the run to repeat: under
+  Accounts, Daily run, choose "every 4 hours". Each run records the next half
+  hour of the live stream and takes the most replayed stretches of the
+  streams that have finished.
 
 ## Claude
 
@@ -204,10 +222,10 @@ not sent there, and the card says why. 0 means no limit.
 These are format rules. Being paid also depends on each platform accepting the
 videos as original work: TikTok's programme asks for original videos, YouTube
 excludes reused content, Facebook's programme is by invitation. Cutting,
-captions and headlines do not make someone else's gameplay original in the
-platforms' eyes; your own gameplay, or footage you have permission to use with
-something of your own added, is what those rules are about. See
-`reports/GTA 6 paid clipping feasibility.md`.
+captions and headlines do not make someone else's footage original in the
+platforms' eyes, even footage you are allowed to use, as with this show;
+something of your own added to it (your commentary, see below) is what those
+rules are about.
 
 ## Rules for being paid
 
@@ -229,7 +247,7 @@ Settings are under Settings, "Rules for being paid".
 | Hashtags | Instagram: five at most (since December 2025); Facebook: few | Five at most on both; checked again after an edit by hand |
 | No asking for likes | Facebook, Instagram: "like and share", "follow for more" | Never written; flagged if typed in |
 | Paid posts | TikTok: sponsored videos earn nothing from the Creator Rewards Program | Reported |
-| **Originality** | All four: reposted footage is not paid, and captions, headlines, cropping and your own watermark do not make it original | **No edit meets this.** Reported on every clip. Your own gameplay, or your own commentary on the clip, is what the rule asks for |
+| **Originality** | All four: reposted footage is not paid, and captions, headlines, cropping and your own watermark do not make it original | **No edit meets this.** Reported on every clip. Your own recordings, or your own commentary on the clip, is what the rule asks for |
 
 How to read the check: green means the rule is met; yellow means a risk, or
 that nobody could check (the two rules that need eyes are only checked when
@@ -269,13 +287,12 @@ voice), and the clip's monetization check then shows originality as met.
 "Take it off" undoes it. Recording needs the app opened on the computer
 itself; from a phone, choose a sound file instead.
 
-### Your own gameplay
+### Your own recordings
 
-Under Settings, "Your own gameplay", add the folders your recordings land in
-(Xbox Game Bar: `Videos\Captures`; NVIDIA and OBS: their own video folders).
-Every run takes new recordings from them first, as your own footage: no credit
-line, the originality rule met outright, and with the game's radio off no
-music to be claimed. A file still being recorded is left for the next run.
+Under Settings, "Your own recordings", add the folders your own videos land
+in (a reaction or a commentary you filmed, for example). Every run takes new
+recordings from them first, as your own footage: no credit line and the
+originality rule met outright. A file still being recorded is left for the next run.
 
 ### Money in and out
 

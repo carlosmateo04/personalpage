@@ -89,7 +89,7 @@ def enqueue(cfg: Config, ledger: Ledger, rec: dict, when: datetime | None, platf
     if stopped:
         raise publish.PublishError(f"nothing more of {rec.get('creator')} is posted: the channel is {stopped}")
     how = routes(cfg)
-    barred = monetize.blocked(cfg, rec)
+    barred = {**monetize.blocked(cfg, rec), **rights.barred(cfg, rec)}  # the footage owner's terms come first
     posts = rec.setdefault("posts", {})
     queued: list[str] = []
     skipped: dict[str, str] = {}

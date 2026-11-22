@@ -14,8 +14,11 @@ ROOT = Path(__file__).resolve().parent.parent  # the clipper/ project directory
 @dataclass
 class Brand:
     name: str = "Clips"
-    game: str = "GTA 6"
+    game: str = "GTA 6"  # what is clipped: the name people search for (a game, a show)
     handle: str = ""  # shown as a small watermark, e.g. "@yourchannel"
+    kind: str = "gameplay"  # gameplay: pure game footage, nobody on camera | show: a programme with people on camera talking
+    language: str = "en"  # the language titles, headlines, tags and on-screen notes are written in ("es", "en")
+    about: str = ""  # a line or two on what it is, told to Claude so it knows what it is looking at
 
 
 @dataclass
@@ -47,6 +50,10 @@ class Source:
     title_none: list[str] = field(default_factory=list)  # the title must contain none of these
     max_hours: float = 3.0  # only the first N hours of a long video are fetched
     settle: float = 0.0  # folder: a file changed less than this many seconds ago is still being recorded and is left for the next run
+    newest: bool = False  # take the listed videos newest first (as the page lists them) instead of most viewed first
+    live_minutes: float = 0.0  # a stream that is live now: record this many minutes of it, from now (0 = leave live streams alone)
+    windows: int = 0  # a long video: take this many stretches of it per run, the most replayed first, instead of its first part
+    window_minutes: float = 6.0  # how long each such stretch is
     chat_file: str = ""  # optional chat log (JSON list of {"t": seconds}) for a folder source
 
 
@@ -110,6 +117,9 @@ class Housekeeping:
 class Rights:
     block_channels: list[str] = field(default_factory=lambda: ["Rockstar Games", "Take-Two Interactive"])  # never taken from
     claims_before_block: int = 2  # copyright claims on one channel's footage before nothing more is taken from it (a strike blocks at once)
+    not_on: list[str] = field(default_factory=list)  # platforms the footage may not be posted on, by its owner's terms (e.g. ["youtube"])
+    not_on_why: str = ""  # those terms in a sentence, shown where a clip is held back from such a platform
+    standing: dict[str, Any] = field(default_factory=dict)  # permission that stands for a channel: {"Channel name": "on what basis"}
     credit_format: str = "Credit: {creator}"  # shown on the clip and in every caption
 
 
@@ -293,6 +303,25 @@ class Gates:
 
 
 @dataclass
+class Search:
+    """What a source added in the app (a search, or the address of a channel, a playlist or a video) takes. See settings.search_source."""
+
+    title_any: list[str] = field(default_factory=lambda: ["no commentary", "no talking", "gameplay only", "raw gameplay"])  # the title must have one
+    title_none: list[str] = field(default_factory=lambda: ["reaction", "reacts", "live", "stream", "podcast", "review", "trailer", "leak",
+                                                           "walkthrough", "full game", "mission", "ending", "cutscene", "movie"])
+    this_week: bool = True  # searches: only videos uploaded in the last week
+    min_views: int = 200
+    max_minutes: float = 240.0
+    look_at: int = 40
+    max_items: int = 1
+    max_hours: float = 0.5
+    newest: bool = False
+    live_minutes: float = 0.0
+    windows: int = 0
+    window_minutes: float = 6.0
+
+
+@dataclass
 class Alerts:
     """Messages to the owner's phone. See clipper/alerts.py."""
 
@@ -383,6 +412,8 @@ class Config:
     progress: Progress = field(default_factory=Progress)
     audience: Audience = field(default_factory=Audience)
     captures: list[str] = field(default_factory=list)  # folders your own gameplay is recorded to; set in the app
+    search: Search = field(default_factory=Search)
+    edition: str = ""  # what the settings on this computer were made for (set by the app; see settings.migrate)
     launch: dict[str, Any] = field(default_factory=dict)  # steps of the go-live checklist ticked by hand
     pinned: str = ""  # the data folder this configuration was loaded for (set by load, not a setting)
     transcribe: Transcribe = field(default_factory=Transcribe)
@@ -475,7 +506,8 @@ def load(path: str | Path | None = None, data_dir: str | Path | None = None) -> 
     from . import settings  # settings made in the app on this computer win over config.toml
 
     home = Path(data_dir).expanduser() if data_dir else Config().data_root
-    data = settings.overlay(data, settings.load(home))
+    # Settings saved on this computer for something else that was clipped before are let go of, once.
+    data = settings.overlay(data, settings.migrate(home, str((data.get("brand") or {}).get("game", ""))))
     data.pop("pinned", None)
     data["edits"] = {**default_edits(), **{k: {**default_edits().get(k, {}), **v} for k, v in (data.get("edits") or {}).items() if isinstance(v, dict)}}
     if "review" in data:  # the earlier name of [ai]; frames meant something else there
@@ -491,6 +523,8 @@ def load(path: str | Path | None = None, data_dir: str | Path | None = None) -> 
 def validate(cfg: Config) -> None:
     if cfg.publish.mode not in ("dry_run", "live"):
         raise ConfigError("publish.mode must be dry_run or live")
+    if cfg.brand.kind not in ("gameplay", "show"):
+        raise ConfigError("brand.kind must be gameplay or show")
     if cfg.monetize.music not in ("note", "hold"):
         raise ConfigError("monetize.music must be note or hold")
     if not 0 <= cfg.monetize.calm_open <= 30:

@@ -34,8 +34,8 @@ from test_accounts import start
 from test_intake import Quiet
 from test_ui import TOKEN, call
 
-SAMPLE = config.Config().models_dir / transcribe.ASR_DIR / "test_wavs" / "0.wav"
-pytestmark = pytest.mark.skipif(not SAMPLE.exists(), reason="speech models not installed")
+SAMPLE = Path(__file__).with_name("assets") / "speech.wav"  # a few seconds of English speech, kept with the tests
+pytestmark = pytest.mark.skipif(not transcribe.models_present(config.Config()), reason="speech models not installed")
 TITLE = "GTA 6 police chase no commentary"
 
 
@@ -407,3 +407,57 @@ def test_hands_off_one_command_makes_the_clips_and_queues_them_and_the_poster_se
     assert Ledger(world.data / "state" / "ledger.json").clips[made["id"]]["posts"]["tiktok"]["state"] == "posted"
     report = (world.data / "reports" / "latest.md").read_text(encoding="utf-8")
     assert "Publishing mode: **LIVE**" in report and "Patrol car launches into the sky" in report and "1 kept, 1 dropped" in report
+
+
+def test_a_show_is_clipped_in_spanish_and_never_sent_to_youtube(world, capsys):
+    """The same machinery set up for a show: Claude is told so, writes for viewers in Spanish, and the footage owner's terms keep YouTube out."""
+    path = world.write_config('mode = "live"\nhold_for_review = false')
+    path.write_text(path.read_text(encoding="utf-8") + '''
+[brand]
+game = "La Casa de Alofoke 3"
+kind = "show"
+language = "es"
+about = "a Dominican reality show"
+
+[rights]
+credit_format = "Crédito: {creator}"
+not_on = ["youtube"]
+not_on_why = "the production's permission does not cover YouTube"
+
+[filters]
+no_facecam = false
+no_commentary = false
+no_cutscenes = false
+''', encoding="utf-8")
+    cfg = config.load(str(path))
+    for name, app_id, secret, fake in (("youtube", "client-123", "GOCSPX-secret", FakeGoogle), ("tiktok", "aw123", "tt-secret", FakeTikTok)):
+        conn = connectors.get(name, cfg)
+        conn.save_app(app_id, secret)
+        url, kept = conn.auth_url(conn.redirect_uri(8765), "s")
+        fake.challenge = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["code_challenge"][0]
+        conn.finish(conn.redirect_uri(8765), {"code": "good-code"}, kept)
+    facebook = connectors.get("facebook", cfg)
+    facebook.save_app("app-1", "app-secret")
+    facebook.finish(facebook.redirect_uri(8765), {"code": "good-code"}, {})
+    settings.set_secret(world.data, "anthropic_api_key", GOOD_KEY)
+
+    pelea = verdict("Se arma la discusión por la comida", "moments", "¡Se armó el lío!", ["la casa de alofoke 3 pelea", "la casa de alofoke 3 cocina"], 88,
+                    say="Fíjate en quién empieza la discusión: eso pesa en la nominación.")
+    FakeClaude.replies += [dict(SCOUT), pelea, {**pelea, "keep": False, "reason": "A holding screen fills the clip.", "score": 0}]
+    assert cli.main(["--config", str(path), "run"]) == 0
+    out = capsys.readouterr().out
+    assert "(live: tiktok, instagram, facebook; not youtube (the production's permission does not cover YouTube))" in out
+    assert not requests_to(FakeGoogle, "POST", "/upload/youtube/v3/videos")  # YouTube is connected and chosen, and still gets nothing
+
+    scout_told, editor_told = FakeClaude.seen[0]["body"]["system"], FakeClaude.seen[1]["body"]["system"]
+    for told in (scout_told, editor_told):
+        assert "reality show" in told and "in Spanish" in told and "pure gameplay" not in told
+    assert "Show: La Casa de Alofoke 3 (a Dominican reality show)" in FakeClaude.seen[1]["body"]["messages"][0]["content"][1]["text"]
+
+    made = next(r for r in Ledger(world.data / "state" / "ledger.json").clips.values() if r["status"] == "scheduled")
+    assert made["title"] == "Se arma la discusión por la comida" and made["review"]["say"].startswith("Fíjate en quién empieza")
+    assert made["meta"]["tiktok"]["title"].startswith("Se arma la discusión por la comida | La Casa de Alofoke 3 ") and "Crédito: RawPlay" in made["meta"]["tiktok"]["title"]
+    assert set(made["posts"]) == {"tiktok", "instagram", "facebook"}
+    assert made["money"]["youtube"] == [{"rule": "terms", "level": "fail", "text": "the production's permission does not cover YouTube"}]
+    events = (world.data / "work" / "captions" / f"{made['id']}.ass").read_text(encoding="utf-8").split("[Events]")[1]
+    assert "¡SE ARMÓ EL LÍO!" in events  # the Spanish headline is on the clip, accents and all

@@ -130,6 +130,7 @@ class App:
                 "name": name, "label": conn.label, "sign_in": conn.key, "chosen": name in cfg.publish.platforms, "route": how.get(name, ""),
                 "account": account.get("name", ""), "problem": account.get("problem", ""), "expires": account.get("expires", ""),
                 "app": conn.app(), "redirect": conn.redirect_uri(self.port), "schedules": conn.native_schedule,
+                "barred": cfg.rights.not_on_why if name in cfg.rights.not_on else "",
                 "via_service": name in cfg.publish.prefer_service,
             })
         meta = settings.account(cfg.data_root, "meta")
@@ -340,7 +341,7 @@ class App:
                 "busy": self.jobs.get(rec["id"], ""), "edit_error": self.job_errors.get(rec["id"], ""),
                 "versions": [{"seconds": v["seconds"], "platforms": v["platforms"], "media": self._media(out, Path(v["file"]))}
                              for v in variants.versions(rec, cfg.publish.platforms)],
-                "unfit": {**monetize.blocked(cfg, rec), **rec.get("unfit", {})}, "tiktok": rec.get("tiktok", {}),
+                "unfit": {**monetize.blocked(cfg, rec), **rights.barred(cfg, rec), **rec.get("unfit", {})}, "tiktok": rec.get("tiktok", {}),
                 "money": rec.get("money", {}), "voiceover": bool(rec.get("voiceover")), "say": rec.get("review", {}).get("say", ""),
                 "rights": rec.get("rights", []),
             })
@@ -373,7 +374,8 @@ class App:
                 "tiktok_duet": cfg.publish.tiktok_duet, "tiktok_stitch": cfg.publish.tiktok_stitch,
                 "edits": {name: {"min_len": rule.get("min_len", 0), "max_len": rule.get("max_len", 0)} for name, rule in cfg.edits.items()
                           if name in publish.PLATFORMS},
-                "captures": cfg.captures, "learn": cfg.learn.enabled,
+                "captures": cfg.captures, "learn": cfg.learn.enabled, "kind": cfg.brand.kind, "subject": cfg.brand.game,
+                "not_on": cfg.rights.not_on,
                 "alerts": {"enabled": cfg.alerts.enabled, "server": cfg.alerts.server, "events": cfg.alerts.events, "has_topic": bool(alerts.topic(cfg)),
                            "all": alerts.EVENTS},
                 "phone": self.phone(cfg),
@@ -626,12 +628,12 @@ class App:
         else:
             raise Problem(f"The file is {video}")
 
-    def set_daily(self, on: bool, at: str = "06:00") -> None:
+    def set_daily(self, on: bool, at: str = "06:00", every: int = 0) -> None:
         script = ROOT.parent / "schedule.ps1"
         if os.name != "nt" or not script.exists():
             raise Problem("The daily run can only be switched on from the Windows install.")
         cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]
-        cmd += ["-At", at] if on else ["-Off"]
+        cmd += ["-At", at, *(["-Every", str(int(every))] if 1 <= int(every or 0) < 24 else [])] if on else ["-Off"]
         done = subprocess.run(cmd, capture_output=True, text=True)
         if done.returncode != 0:
             raise Problem((done.stderr or done.stdout).strip()[-300:] or "could not change the daily run")
@@ -769,7 +771,7 @@ class App:
             elif name == "deliver":
                 return {"ok": True, **self.tick()}
             elif name == "daily":
-                self.set_daily(bool(body.get("on")), str(body.get("at") or "06:00"))
+                self.set_daily(bool(body.get("on")), str(body.get("at") or "06:00"), int(body.get("every") or 0))
             elif name == "open":
                 target = cfg.path("out")
                 if os.name == "nt":

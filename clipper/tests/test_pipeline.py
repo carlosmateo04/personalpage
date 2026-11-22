@@ -12,8 +12,8 @@ import soundfile as sf
 from clipper import config, media, pipeline, report, transcribe
 from clipper.state import Ledger
 
-SAMPLE = config.Config().models_dir / transcribe.ASR_DIR / "test_wavs" / "0.wav"
-pytestmark = pytest.mark.skipif(not SAMPLE.exists(), reason="speech models not installed")
+SAMPLE = Path(__file__).with_name("assets") / "speech.wav"  # a few seconds of English speech, kept with the tests
+pytestmark = pytest.mark.skipif(not transcribe.models_present(config.Config()), reason="speech models not installed")
 NOW = datetime(2026, 11, 18, 15, 0, tzinfo=timezone.utc)
 
 

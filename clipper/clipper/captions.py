@@ -13,7 +13,11 @@ from dataclasses import dataclass
 from .config import Captions, Config
 from .transcribe import Word
 
-_PROFANITY = re.compile(r"\b(f+u+c+k+\w*|s+h+i+t+\w*|b+i+t+c+h+\w*|a+s+s+h+o+l+e+\w*|c+u+n+t+\w*|d+i+c+k+\w*|p+u+s+s+y+\w*|n+i+g+g+\w*)\b", re.I)
+# Strong language, in English and in Spanish as it is spoken in the Caribbean. Mild words ("damn", "diablo", "carajo") are left alone.
+_PROFANITY = re.compile(
+    r"\b(f+u+c+k+\w*|s+h+i+t+\w*|b+i+t+c+h+\w*|a+s+s+h+o+l+e+\w*|c+u+n+t+\w*|d+i+c+k+\w*|p+u+s+s+y+\w*|n+i+g+g+\w*|"
+    r"co[ñn]o\w*|mierd\w*|put[ao]s?|putic\w*|hijueput\w*|hijo(?:s)? de (?:la gran )?puta|cabr[oó]n\w*|cabron\w*|pendej\w*|"
+    r"mam[ao]g[uü]ev\w*|mmg|maric[oó]n\w*|maricon\w*|maldit[ao] (?:sea|madre)|verga\w*|culo|culos|joder|jodid[ao]s?|singar?\w*)\b", re.I)
 _SENTENCE_END = re.compile(r"[.!?]$")
 
 

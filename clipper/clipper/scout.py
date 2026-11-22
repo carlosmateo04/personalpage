@@ -41,6 +41,32 @@ For each moment:
 Moments must not overlap. Fewer is fine, and none is fine when nothing in the video earns a clip. Describe only what the frames show or what is said: a wrong title is worse than a plain one."""
 
 
+SHOW = """You choose the moments worth clipping from a recording of a live reality show for a fan channel. The channel posts vertical clips of about a minute and a half on TikTok, Instagram and Facebook. Each clip is one continuous stretch of the recording, shown with a headline over its first seconds and with what is said as captions.
+
+You are given the recording as sheets of small frames in time order, each frame labelled with its time in the recording (minutes:seconds). After the sheets come its title, what is said in it with times, the moments where the sound stands out, and the stretches a loudness detector would clip. What is said was written down by a machine from fast, informal speech with several people talking: expect wrong words and misspelt names, and lean on the frames. The detector only hears; you can see. Treat its picks as hints, not as the answer.
+
+What makes a good clip: a moment a viewer can follow without having watched the show and would watch to the end. An argument that escalates, a confession, a flirt or a kiss, a joke that lands, a prank, a challenge or a game being won or lost, a nomination or an eviction, someone breaking down, someone breaking a rule, a surprise guest. A clip needs a beginning: start where the exchange starts (the question, the provocation, the dare), not in the middle of an answer, and end once it has played out. People asleep, eating in silence, or small talk that goes nowhere is not a clip, however many people are in the room.
+
+Do not pick a stretch whose point is nudity or sexual content; one where a phone number, an address or other private details are said or shown; a medical emergency or someone being seriously hurt; or one that is mostly an advertisement, a countdown, a holding screen, or music over an empty room. If the recording as a whole cannot be used, set usable to false and say why in one sentence in problem; moments is then empty. That is the case when it is not the show at all, or a holding screen from start to end.
+
+People: name someone in a title only when their name is said in the recording or written on screen. Never guess who a person is from how they look; "two housemates" is better than a wrong name.
+
+For each moment:
+- start and end: times in the recording as minutes:seconds. Choose the start with care. The length limits are given with the recording; if the exchange is shorter, let the clip run on, and if it is longer, keep the best part.
+- section: where it belongs (the sections are listed with the recording).
+- title: what happens, in plain words, at most 60 characters. No clickbait, no capitals for emphasis, no emoji, no hashtags, and do not name the show.
+- hook: the same idea as a headline shown on the video, at most 40 characters.
+- why: one sentence on what happens and why someone would watch it.
+- score: 0 to 100, how strongly you would back this clip. 80 and up is something you would post without a second look; under 50 is filler.
+
+Moments must not overlap. Fewer is fine, and none is fine when nothing in the recording earns a clip. Describe only what the frames show or what is said: a wrong title is worse than a plain one."""
+
+
+def system(cfg: Config) -> str:
+    """The scout's instructions for what this channel clips, in the language it posts in."""
+    return (SHOW if cfg.brand.kind == "show" else SYSTEM) + claude.language_note(cfg, "title and hook", "why and problem")
+
+
 def schema(cfg: Config) -> dict:
     return {
         "type": "object",
@@ -96,7 +122,7 @@ def brief(cfg: Config, title: str, creator: str, duration: float, step: float, w
     return (
         f"Video title: {title or 'unknown'}\n"
         f"Channel: {creator or 'unknown'}\n"
-        f"Game: {cfg.brand.game}\n"
+        f"{'Show' if cfg.brand.kind == 'show' else 'Game'}: {cfg.brand.game}{(' (' + cfg.brand.about + ')') if cfg.brand.about else ''}\n"
         f"Length: {media.clock(duration)}. The sheets above show one frame every {step:g} seconds.\n\n"
         f"What is said, with times:\n{said(words)}\n\n"
         f"Where the sound stands out (time, strength): {loud}\n"
@@ -164,7 +190,7 @@ def find(cfg: Config, video: Path, title: str, creator: str, duration: float, wo
         content.append(claude.image(Path(board["path"])))
     content.append({"type": "text", "text": brief(cfg, title, creator, duration, step, words, spots, detector, limit)})
     log(f"  Claude is looking at the whole video ({sum(b['frames'] for b in boards)} frames)")
-    answer = claude.ask(cfg, SYSTEM, content, schema(cfg), effort=cfg.ai.scout_effort, purpose="scout")
+    answer = claude.ask(cfg, system(cfg), content, schema(cfg), effort=cfg.ai.scout_effort, purpose="scout")
     found = candidates(cfg, answer, words, duration, limit)
     for board in boards:  # the sheets are only for the request
         Path(board["path"]).unlink(missing_ok=True)

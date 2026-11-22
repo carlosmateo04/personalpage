@@ -178,7 +178,8 @@ def listing(src: Source) -> tuple[list[dict], str]:
         if entries or got.returncode != 0:
             break
         time.sleep(PAUSE * 5)
-    entries.sort(key=lambda e: -(e.get("view_count") or 0))
+    if not src.newest:  # a channel's own page lists its newest first; that order is kept when asked
+        entries.sort(key=lambda e: -(e.get("view_count") or 0))
     return entries, got.stderr.strip()[-300:]
 
 
@@ -202,9 +203,43 @@ def details(url: str) -> tuple[dict, str]:
     return _json(got.stdout), got.stderr.strip()
 
 
-def fetch_args(src: Source, url: str, dest_dir: Path, duration: float = 0.0, whole: bool = False) -> list[str]:
+def stretches(meta: dict, length: float, minutes: float, limit: int = 12) -> list[tuple[float, float]]:
+    """The stretches of a long video worth taking, best first: (start, end) in seconds.
+
+    Where the site says which parts viewers replay most (YouTube's "most replayed" graph), the stretches sit
+    on its peaks. Where it does not, they are spread evenly over the video.
+    """
+    size = minutes * 60
+    if length <= size:
+        return [(0.0, length)]
+    peaks: list[float] = []
+    heat = [h for h in meta.get("heatmap") or [] if isinstance(h, dict) and "start_time" in h and "value" in h]
+    for h in sorted((h for h in heat if h["start_time"] > length * 0.02), key=lambda h: -float(h["value"])):  # everyone watches the first seconds
+        mid = (float(h["start_time"]) + float(h.get("end_time", h["start_time"]))) / 2
+        if all(abs(mid - p) >= size for p in peaks):
+            peaks.append(mid)
+        if len(peaks) >= limit:
+            break
+    if not peaks:
+        count = int(min(limit, max(1, length // (size * 3))))
+        peaks = [length * (i + 1) / (count + 1) for i in range(count)]
+    return [(round(a), round(a + size)) for a in (max(0.0, min(p - size * 0.45, length - size)) for p in peaks)]
+
+
+def live_args(url: str, dest_dir: Path, seconds: float, stamp: str) -> list[str]:
+    """Record a stream that is live now, for a set time from now. The recording program stops by itself when the time is up."""
+    return ["--no-progress", "--no-playlist", "-f", "b[height<=1080]/b", "--hls-use-mpegts", "--no-part",
+            "--downloader", "ffmpeg", "--downloader-args", f"ffmpeg:-t {int(seconds)}",
+            "-o", str(dest_dir / f"%(extractor)s-%(id)s-live{stamp}.%(ext)s"), "--print", "after_move:filepath", url]
+
+
+def fetch_args(src: Source, url: str, dest_dir: Path, duration: float = 0.0, whole: bool = False,
+               span: tuple[float, float] | None = None) -> list[str]:
     args = ["--no-progress", "--no-playlist", "-f", "bv*[height<=1080]+ba/b[height<=1080]/b", "--merge-output-format", "mp4"]
     limit = int(src.max_hours * 3600)
+    if span:  # one stretch of a long video
+        return [*args, "--download-sections", f"*{int(span[0])}-{int(span[1])}",
+                "-o", str(dest_dir / f"%(extractor)s-%(id)s-{int(span[0])}.%(ext)s"), "--print", "after_move:filepath", url]
     if whole:
         args += ["--max-filesize", UNKNOWN_LENGTH_LIMIT]  # length unknown: take it whole, unless it is huge
     elif not duration or duration > limit:
@@ -261,7 +296,8 @@ def _ytdlp(cfg: Config, src: Source, ledger: Ledger, log: Log) -> list[Item]:
             continue
         channel = _channel(meta)
         categories = [str(c) for c in meta.get("categories") or []]
-        if meta.get("live_status") in ("is_live", "is_upcoming") or meta.get("is_live"):
+        live = meta.get("live_status") == "is_live" or bool(meta.get("is_live"))
+        if meta.get("live_status") == "is_upcoming" or (live and not src.live_minutes):
             continue
         if channel.lower() in blocked:
             _skip(ledger, sid, title, url, "skipped", f"blocked channel {channel}")
@@ -271,8 +307,6 @@ def _ytdlp(cfg: Config, src: Source, ledger: Ledger, log: Log) -> list[Item]:
             continue
 
         length = float(meta.get("duration") or 0)
-        part = f"the first {src.max_hours * 60:.0f} min of {length / 60:.0f}" if length > src.max_hours * 3600 else f"{length / 60:.0f} min"
-        log(f"downloading: {title[:70]} ({part})")
         began = time.time()
 
         def still_going(elapsed: float) -> None:
@@ -281,6 +315,71 @@ def _ytdlp(cfg: Config, src: Source, ledger: Ledger, log: Log) -> list[Item]:
 
         def fetched(result: subprocess.CompletedProcess) -> Path | None:
             return next((Path(p.strip()) for p in reversed(result.stdout.splitlines()) if p.strip() and Path(p.strip()).exists()), None)
+
+        permission = src.permission
+        if not permission and "creative commons" in str(meta.get("license") or "").lower():
+            permission = "Creative Commons licence (reuse allowed with credit)"
+        page = meta.get("webpage_url") or url
+        seen_by = int(meta.get("view_count") or views or 0)
+
+        if live:
+            # A stream that is on air now: the next minutes of it are recorded as they happen.
+            stamp = time.strftime("%Y%m%d%H%M")
+            log(f"recording {src.live_minutes:g} min of the live stream: {title[:70]}")
+            got = _yt(live_args(url, downloads, src.live_minutes * 60, stamp), timeout=int(src.live_minutes * 60) + 600, tick=still_going)
+            path = fetched(got) or max((f for f in downloads.glob(f"*-live{stamp}.*") if f.stat().st_size > 500_000),
+                                      key=lambda f: f.stat().st_size, default=None)  # a recording that was cut short is still a recording
+            if path is None:
+                err = got.stderr.strip()
+                log(f"could not record {url}: {err[:200]}")
+                if _refused(err):
+                    _skip(ledger, sid, title, url, "blocked", "the site's bot check refused this machine")
+                    break
+                misses += 1
+                continue
+            misses = 0
+            items.append(Item(path, f"{sid}L{stamp}", f"{title} (live {time.strftime('%d %b %H:%M')})", src.creator or channel, permission, page,
+                              title=meta.get("title") or title, views=seen_by, section=src.section))
+            if len(items) >= src.max_items:
+                break
+            continue
+
+        if src.windows and length > src.window_minutes * 120:
+            # A long video: its most replayed stretches, a few per run, each a download of its own.
+            spans = stretches(meta, length, src.window_minutes)
+            fresh = [(a, b) for a, b in spans if not _seen(ledger, f"{sid}w{int(a)}") and ledger.sources.get(f"{sid}w{int(a)}", {}).get("status") != "planned"]
+            if not fresh:
+                _skip(ledger, sid, title, url, "done", "every stretch of it has been taken")
+                continue
+            how = "most replayed" if meta.get("heatmap") else "evenly spread"
+            refused = False
+            for a, b in fresh[:src.windows]:
+                wsid = f"{sid}w{int(a)}"
+                at = f"{int(a) // 3600}:{int(a) % 3600 // 60:02d}:{int(a) % 60:02d}"
+                log(f"downloading: {title[:60]} ({src.window_minutes:g} min from {at}, {how})")
+                got = _yt(fetch_args(src, url, downloads, length, span=(a, b)), timeout=FETCH_LIMIT, tick=still_going)
+                path = fetched(got)
+                if path is None:
+                    err = got.stderr.strip()
+                    log(f"could not fetch {url} at {at}: {err[:200]}")
+                    if _refused(err):
+                        _skip(ledger, wsid, title, url, "blocked", "the site's bot check refused this machine")
+                        refused = True
+                        break
+                    _trouble(ledger, wsid, f"{title} ({at})", url, err)
+                    misses += 1
+                    continue
+                misses = 0
+                items.append(Item(path, wsid, f"{title} ({at})", src.creator or channel, permission, f"{page}{'&' if '?' in page else '?'}t={int(a)}s",
+                                  title=meta.get("title") or title, views=seen_by, section=src.section))
+                if len(items) >= src.max_items:
+                    break
+            if refused or len(items) >= src.max_items:
+                break
+            continue
+
+        part = f"the first {src.max_hours * 60:.0f} min of {length / 60:.0f}" if length > src.max_hours * 3600 else f"{length / 60:.0f} min"
+        log(f"downloading: {title[:70]} ({part})")
 
         got = _yt(fetch_args(src, url, downloads, length), timeout=FETCH_LIMIT, tick=still_going)
         path = fetched(got)
@@ -300,11 +399,8 @@ def _ytdlp(cfg: Config, src: Source, ledger: Ledger, log: Log) -> list[Item]:
             misses += 1
             continue
         misses = 0
-        permission = src.permission
-        if not permission and "creative commons" in str(meta.get("license") or "").lower():
-            permission = "Creative Commons licence (reuse allowed with credit)"
-        items.append(Item(path, sid, title, src.creator or channel, permission, meta.get("webpage_url") or url,
-                          title=meta.get("title") or title, views=int(meta.get("view_count") or views or 0), section=src.section))
+        items.append(Item(path, sid, title, src.creator or channel, permission, page,
+                          title=meta.get("title") or title, views=seen_by, section=src.section))
         if len(items) >= src.max_items:
             break
     return items

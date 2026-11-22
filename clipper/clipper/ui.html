@@ -170,9 +170,9 @@
         <div><label>Your handle, shown on each clip</label><input type="text" id="s-handle" placeholder="@yourchannel"></div>
       </div>
       <div class="row" style="margin-top:14px">
-        <label class="check"><input type="checkbox" id="s-facecam"> Leave out videos with a streamer on camera</label>
-        <label class="check"><input type="checkbox" id="s-talk"> Leave out videos with someone talking over the game</label>
-        <label class="check"><input type="checkbox" id="s-cut"> Leave out story cutscenes</label>
+        <label class="check game-only"><input type="checkbox" id="s-facecam"> Leave out videos with a streamer on camera</label>
+        <label class="check game-only"><input type="checkbox" id="s-talk"> Leave out videos with someone talking over the game</label>
+        <label class="check game-only"><input type="checkbox" id="s-cut"> Leave out story cutscenes</label>
         <label class="check"><input type="checkbox" id="s-bar"> Progress bar across the top of each clip</label>
       </div>
     </div>
@@ -202,7 +202,7 @@
       <div class="cuts" id="s-edits"></div>
     </div>
     <div class="panel">
-      <h2>Your own gameplay</h2><p class="sub">Folders your own recordings land in (Xbox Game Bar, NVIDIA, OBS). Every run takes new recordings from them first, as your own footage: no credit line, and nothing a platform can call a repost. A file still being recorded is left for the next run.</p>
+      <h2>Your own recordings</h2><p class="sub">Folders your own recordings land in (Xbox Game Bar, NVIDIA, OBS, your camera). Every run takes new recordings from them first, as your own footage: no credit line, and nothing a platform can call a repost. A file still being recorded is left for the next run.</p>
       <div id="s-captures"></div>
       <button class="btn small" id="btn-add-capture">Add a folder</button>
     </div>
@@ -221,9 +221,9 @@
       <p class="meta" id="s-m-note" style="margin-top:10px"></p>
     </div>
     <div class="panel">
-      <h2>Searches</h2><p class="sub">What the clipper looks for on YouTube. Only videos labelled “no commentary” are taken.</p>
+      <h2>Sources</h2><p class="sub" id="s-sources-sub">Where footage is looked for: the address of a channel page, a playlist or a video, or words to search YouTube for.</p>
       <div id="searches"></div>
-      <button class="btn small" id="btn-add-search">Add a search</button>
+      <button class="btn small" id="btn-add-search">Add a source</button>
     </div>
     <div class="panel">
       <h2>Housekeeping</h2><p class="sub">Old files are deleted so the disk does not fill up.</p>
@@ -257,7 +257,7 @@
       <div style="margin-top:14px"><label>Costs every month (name, amount, since which month)</label><div id="s-costs"></div><button class="btn small" id="btn-add-cost">Add a monthly cost</button></div>
     </div>
     <div class="panel">
-      <h2>Channels</h2><p class="sub">A second game or a second brand gets a channel of its own: its own accounts, searches, schedule, clips and money. The daily run and the poster go through all of them.</p>
+      <h2>Channels</h2><p class="sub">A second show, game or brand gets a channel of its own: its own accounts, sources, schedule, clips and money. The daily run and the poster go through all of them.</p>
       <div id="s-channels"></div>
       <button class="btn small" id="btn-add-channel">New channel</button>
     </div>
@@ -320,9 +320,10 @@
       <div class="row" id="a-platforms"></div>
     </div>
     <div class="panel">
-      <h2>Daily run</h2><p class="sub">Make clips by itself every morning while this computer is on and you are signed in.</p>
+      <h2>Daily run</h2><p class="sub">Make clips by itself while this computer is on and you are signed in: once a day, or every few hours for a show that is on air around the clock.</p>
       <div class="row">
         <input type="text" id="d-at" value="06:00" style="width:90px" title="Time of day, 24-hour">
+        <select id="d-every" style="width:auto" aria-label="How often"><option value="0">once a day</option><option value="6">every 6 hours</option><option value="4">every 4 hours</option><option value="3">every 3 hours</option><option value="2">every 2 hours</option></select>
         <button class="btn" id="btn-daily">Switch on</button>
         <span class="meta" id="d-note"></span>
       </div>
@@ -897,6 +898,7 @@ function renderAccounts() {
       h("h3", {}, h("span", {class: "dot " + (problem ? "off" : isOn ? "on" : "")}), info.title,
         h("span", {class: "meta", text: problem ? `Needs attention: ${problem}` : isOn ? "Connected: " + mine.filter(p => p.account).map(p => p.account).join(" and ") + (expiry ? `. Sign in again before ${expiry.slice(0, 10)}.` : "") : "Not connected"})),
       h("p", {class: "rule", text: info.rule}),
+      mine.filter(p => p.barred).map(p => h("p", {class: "rule", style: "color:var(--warn)", text: `${p.label} is not used for ${S.settings.subject}: ${p.barred}.`})),
       h("details", isOn ? {} : {open: true}, h("summary", {text: "How to set it up"}), h("ol", {class: "steps", style: "margin-top:8px"}, info.steps.map(step))),
       h("div", {class: "form"}, h("div", {}, h("label", {text: info.id}), id), h("div", {}, h("label", {text: info.secret}), secret),
         config ? h("div", {}, h("label", {text: "Configuration ID (optional)"}), config) : null),
@@ -922,7 +924,7 @@ function renderAccounts() {
 
 // ---- settings ---------------------------------------------------------------
 function searchRow(s) {
-  const q = h("input", {type: "text", value: s.query, placeholder: "gta 6 police chase no commentary"});
+  const q = h("input", {type: "text", value: s.query, placeholder: "https://www.youtube.com/@channel/streams, or words to search for"});
   const sec = h("select", {}, S.settings.sections.map(x => h("option", {value: x.name, text: x.label, selected: x.name === s.section})));
   const row = h("div", {class: "searchrow"}, q, sec, h("button", {class: "btn small danger", text: "✕", title: "Remove", onclick: () => row.remove()}));
   return row;
@@ -985,7 +987,11 @@ function fillSettings() {
   $("s-currency").value = s.money.currency; $("s-costs").innerHTML = ""; s.money.monthly_costs.forEach(x => $("s-costs").append(costRow(x)));
   $("s-auto").checked = s.auto_post; $("s-keep-dl").value = s.keep_downloads_days; $("s-keep-clips").value = s.keep_clips_days;
   $("s-platforms").innerHTML = "";
-  Object.keys(NAMES).forEach(p => $("s-platforms").append(h("label", {class: "check"}, h("input", {type: "checkbox", value: p, checked: s.platforms.includes(p)}), NAMES[p])));
+  // A platform the footage's owner does not allow is shown, switched off, with the reason.
+  Object.keys(NAMES).forEach(p => { const no = s.not_on.includes(p); $("s-platforms").append(h("label", {class: "check", title: no ? "Not allowed for this footage by its owner" : ""},
+    h("input", {type: "checkbox", value: p, checked: s.platforms.includes(p) && !no, disabled: no}), NAMES[p] + (no ? " (not allowed for this footage)" : ""))); });
+  document.querySelectorAll(".game-only").forEach(el => el.classList.toggle("hide", s.kind === "show"));  // filters that only make sense for game footage
+  $("s-sources-sub").textContent = `Where footage of ${s.subject} is looked for: the address of a channel page, a playlist or a video, or words to search YouTube for. Titles must match the rules in the configuration.`;
   $("searches").innerHTML = ""; s.searches.forEach(x => $("searches").append(searchRow(x)));
   settingsLoaded = true;
 }
@@ -1064,7 +1070,7 @@ $("btn-deliver").addEventListener("click", async () => {
   if (r) toast(r.busy ? "Posts are being sent right now." : r.sent == null ? "Nothing is waiting to be sent." : `${r.sent} sent, ${r.failed} failed, ${r.waiting} waiting for their time.`);
 });
 $("btn-check").addEventListener("click", () => act("/api/check", {}, "Checking each part. Results appear as they finish."));
-$("btn-daily").addEventListener("click", () => act("/api/daily", {on: !S.daily.on, at: $("d-at").value.trim()}, S.daily.on ? "Daily run switched off" : "Daily run switched on"));
+$("btn-daily").addEventListener("click", () => act("/api/daily", {on: !S.daily.on, at: $("d-at").value.trim(), every: Number($("d-every").value)}, S.daily.on ? "Daily run switched off" : "Daily run switched on"));
 
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 3000);

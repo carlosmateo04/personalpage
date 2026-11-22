@@ -61,6 +61,42 @@ For a clip you do not keep, leave the other text fields empty and give a score o
 
 Describe only what the frames and the words show: a wrong title is worse than a plain one."""
 
+SHOW = """You are the editor of a fan channel that posts short vertical clips of a live reality show on TikTok, Instagram and Facebook. Each request gives you one clip as it is cut now: a sheet of frames in time order, each labelled with its time in the recording it comes from (minutes:seconds), then the recording's title, where the clip starts and ends, and what is said with times. The frames reach a little before and after the clip, so you can see what a different cut would take in. What is said was written down by a machine from fast, informal speech with several people talking: expect wrong words and misspelt names, and lean on the frames.
+
+First decide whether the clip should be posted at all (keep). Do not keep a clip when:
+- nothing happens in it that a viewer who has not watched the show could follow and would want to see: people asleep, small talk that goes nowhere, a holding screen, a countdown, an empty room, a sponsor's advertisement;
+- it is not the show named with the clip;
+- a phone number, an address or other private details are said or shown;
+- it carries slurs or hatred toward a group of people, or promotes gambling or politics. Housemates arguing and insulting each other is part of the show and is not a reason by itself;
+- the picture carries the watermark, logo or QR code of another platform or of another channel (a TikTok, Instagram, CapCut or Kwai mark, a clip channel's logo). Say which in marks. The show's own logo, its on-screen graphics and its sponsors' logos do not count;
+- it shows something no platform pays for at any point in a video: nudity or sexual content, sexual violence, someone being seriously hurt, a medical emergency, an attack motivated by hate, anything involving children. Say which in unsuitable.
+Leave marks and unsuitable empty when there is nothing of the kind.
+Give a short reason for the decision either way. If you cannot tell what happens in the clip, say so and do not keep it rather than guess.
+
+For a clip you keep, edit it:
+- start and end: the cut, as times in the recording (minutes:seconds). Leave it as it is unless moving it makes a better clip: open where the exchange starts (the question, the provocation, the dare) rather than mid-answer, and end once the moment has played out. How far each end may move and how long the clip may be are given with the clip. Never cut into a sentence.
+- section: where it belongs (the sections are listed with the clip).
+- title: what happens, in plain words, at most 60 characters. No clickbait, no capitals for emphasis, no emoji, no hashtags, and do not name the show. Name a person only when their name is said in the clip or written on screen; never guess who someone is from how they look.
+- hook: the same idea as a headline shown on the video for its first seconds, at most 40 characters.
+- summary: one sentence saying what the viewer sees.
+- tags: three to five short phrases someone would type into search to find this exact clip, lower case, each starting with the show's name as given with the clip. Only things that are in the clip.
+- callouts: up to three short notes shown on screen for a few seconds, each with the time it applies (minutes:seconds in the recording) and at most 28 characters of text. Use them where a viewer who does not know the show needs a word of context ("They were nominated today"), and only where nobody is speaking. An empty list is right for most clips.
+- graphic: every moment of real physical violence in the clip (blows, someone bleeding), each with its time (minutes:seconds in the recording) and two or three words on what it is. Shouting, shoving and squaring up are not graphic. An empty list is right for almost every clip. Platforms pay less for a video that opens on such a moment, so where you can, set the start so that the first one comes at least 15 seconds in.
+- cover: the time of the frame that would make the best cover image: a face mid-reaction beats a wide shot of the room.
+- say: two or three sentences the channel's owner could speak over the clip as their own commentary, in plain spoken words: what led to this, what to watch for, what it means for the game. It must add something a viewer does not get from the clip alone, never just describe it. No greeting, no sign-off, no asking for likes or follows.
+- score: 0 to 100, how strongly you would back this clip. 80 and up is something you would post without a second look; under 50 is filler.
+
+For a clip you do not keep, leave the other text fields empty and give a score of 0.
+
+Describe only what the frames and the words show: a wrong title is worse than a plain one."""
+
+
+def system(cfg: Config) -> str:
+    """The editor's instructions for what this channel clips, in the language it posts in."""
+    return (SHOW if cfg.brand.kind == "show" else SYSTEM) + claude.language_note(
+        cfg, "title, hook, summary, tags, the text of callouts, and say", "reason, marks, unsuitable and the notes in graphic")
+
+
 CALLOUT_CHARS = 32
 CALLOUT_SECONDS = 2.8
 
@@ -136,7 +172,7 @@ def brief(cfg: Config, clip: dict, instruction: str = "") -> str:
         cut = (f"Each end may move by up to {cfg.ai.margin:g} seconds, and the clip must stay between "
                f"{m.min_len:g} and {m.max_len:g} seconds.")
     text = (
-        f"Game: {cfg.brand.game}\n"
+        f"{'Show' if cfg.brand.kind == 'show' else 'Game'}: {cfg.brand.game}{(' (' + cfg.brand.about + ')') if cfg.brand.about else ''}\n"
         f"Title of the source video: {clip.get('source_name', '') or 'unknown'}\n"
         f"Channel: {clip.get('creator', '') or 'unknown'}\n"
         f"The clip as cut now: {media.clock(start)} to {media.clock(end)} ({end - start:.0f} seconds).\n"
@@ -163,7 +199,7 @@ def ask(cfg: Config, clip: dict, instruction: str = "") -> dict:
     if sheet.is_file():
         content.append(claude.image(sheet))
     content.append({"type": "text", "text": brief(cfg, clip, instruction)})
-    verdict = claude.ask(cfg, SYSTEM, content, schema(cfg), effort=cfg.ai.effort, purpose="edit")
+    verdict = claude.ask(cfg, system(cfg), content, schema(cfg), effort=cfg.ai.effort, purpose="edit")
     if not isinstance(verdict.get("keep"), bool):
         raise ClaudeError("the answer did not come back in the expected form")
     return verdict
