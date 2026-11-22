@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
@@ -47,6 +47,9 @@ class Item:
     title: str = ""  # the video's own title, when it has one
     views: int = 0
     section: str = ""  # section hint from the source
+    boosts: list[tuple[float, float]] = field(default_factory=list)  # reactions heard in it: (seconds, strength 0 to 1)
+    signals: str = ""  # what else is known about it, in words, for Claude (the live watch writes this)
+    avoid: list[tuple[float, float]] = field(default_factory=list)  # stretches of it already clipped from an overlapping recording
 
 
 def _seen(ledger: Ledger, source_id: str) -> bool:
@@ -297,8 +300,8 @@ def _ytdlp(cfg: Config, src: Source, ledger: Ledger, log: Log) -> list[Item]:
         channel = _channel(meta)
         categories = [str(c) for c in meta.get("categories") or []]
         live = meta.get("live_status") == "is_live" or bool(meta.get("is_live"))
-        if meta.get("live_status") == "is_upcoming" or (live and not src.live_minutes):
-            continue
+        if meta.get("live_status") == "is_upcoming" or (live and (not src.live_minutes or cfg.live.enabled)):
+            continue  # not started yet, or live: the live watch records it without a break when it is on
         if channel.lower() in blocked:
             _skip(ledger, sid, title, url, "skipped", f"blocked channel {channel}")
             continue

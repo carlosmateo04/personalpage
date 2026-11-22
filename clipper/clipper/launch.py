@@ -39,7 +39,7 @@ def steps(cfg: Config, ledger: Ledger, daily_on: bool = False, check_passed: boo
          "all connected" if not missing else "not connected: " + ", ".join(missing), "accounts")
 
     made = [rec for rec in ledger.clips.values() if rec.get("file") and Path(rec["file"]).name]
-    step("clip", "A first clip is made", bool(made), f"{len(made)} made so far" if made else "press Make clips now", "clips")
+    step("clip", "A first clip is made", bool(made), f"{len(made)} made so far" if made else ("switch on the live watch under Live, or press Make clips now" if cfg.live.url else "press Make clips now"), "clips")
 
     posted = {name for rec in ledger.clips.values() for name, post in (rec.get("posts") or {}).items() if post.get("state") in ("posted", "draft")}
     waiting = [NAMES.get(name, name) for name in cfg.publish.platforms if name not in posted]
@@ -52,7 +52,10 @@ def steps(cfg: Config, ledger: Ledger, daily_on: bool = False, check_passed: boo
 
     auto = cfg.publish.mode == "live" and not cfg.publish.hold_for_review
     step("auto", "Clips post by themselves", auto, "on" if auto else "switch on \"Post automatically\" under Settings once the posts look right", "settings")
-    step("daily", "The daily run is on", daily_on, "on" if daily_on else "switch it on under Accounts", "accounts")
+    if cfg.live.url:  # a stream that is on air around the clock is clipped by the live watch, not by a run once a day
+        step("watch", "The live watch is on", cfg.live.enabled, "on" if cfg.live.enabled else "switch it on under Live; the computer has to stay on", "live")
+    else:
+        step("daily", "The daily run is on", daily_on, "on" if daily_on else "switch it on under Accounts", "accounts")
     return out
 
 

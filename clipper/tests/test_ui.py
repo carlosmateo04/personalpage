@@ -417,3 +417,48 @@ def test_a_recording_is_taken_by_the_app_and_a_bad_one_is_said_on_the_clip(app):
         time.sleep(0.2)
     assert "no longer on this computer" in clip["edit_error"] and clip["voiceover"] is False  # this test clip has no source video to render from
     assert clip["say"] == ""
+
+
+# --- the live watch ------------------------------------------------------------------------
+
+def test_the_live_watch_is_switched_on_and_off_from_the_app_and_its_limits_are_set_there(app, monkeypatch):
+    from clipper import live
+
+    state = call(app, "/api/state")[1]["live"]
+    assert (state["on"], state["set_up"], state["running"], state["status"], state["blocks"]) == (False, False, False, "off", [])
+    assert call(app, "/api/live", {"on": True})[1]["error"].startswith("No stream is set up to watch")  # nothing to watch: said, not started
+
+    config_file = app.data / "config.toml"
+    config_file.write_text(config_file.read_text(encoding="utf-8") + '\n[live]\nurl = "https://www.youtube.com/@Alofokeradioshow/streams"\n', encoding="utf-8")
+    started: list[list[str]] = []
+    monkeypatch.setattr(app, "start_watch", lambda: started.append(app.watch_command()))
+    assert call(app, "/api/live", {"on": True})[0] == 200
+    assert settings.load(app.data)["live"] == {"enabled": True} and len(started) == 1
+    assert started[0][-3:] == ["watch", "--log", str(app.data / "logs" / "live.log")] and "--config" in started[0]
+    state = call(app, "/api/state")[1]["live"]
+    assert state["on"] and state["set_up"] and not state["running"]  # switched on; the watch itself has not written anything yet
+
+    # What the watch writes is what the page shows, while the watch is alive.
+    block = {"at": now_iso(), "minutes": 12.0, "score": 83, "heard": {"shouting": 45, "chat_x": 4.6}, "outcome": "1 clip(s) made",
+             "clips": [{"id": "c9", "title": "Se arma la discusión", "now": True}]}
+    written = {"beat": now_iso(), "status": "watching", "note": "", "stream": {"title": "LA CASA DE ALOFOKE 3 (DIA 2)", "viewers": 8000},
+               "chat": {"on": True, "per_minute": 120}, "behind": 2, "bar": 31, "today": {"date": "2026-11-23", "heard": 5, "clips": 1}, "blocks": [block]}
+    live.state_path(app.cfg()).parent.mkdir(parents=True, exist_ok=True)
+    live.state_path(app.cfg()).write_text(json.dumps(written), encoding="utf-8")
+    state = call(app, "/api/state")[1]["live"]
+    assert state["running"] and state["status"] == "watching" and state["stream"]["title"] == "LA CASA DE ALOFOKE 3 (DIA 2)" and state["bar"] == 31
+    assert state["blocks"] == [block] and state["today"]["clips"] == 1 and state["chat"]["on"]
+    stale = {**written, "beat": "2026-11-20T00:00:00+00:00"}
+    live.state_path(app.cfg()).write_text(json.dumps(stale), encoding="utf-8")
+    state = call(app, "/api/state")[1]["live"]
+    assert not state["running"] and state["status"] == "off" and state["stream"] is None and state["blocks"] == [block]  # it fell over: said so, its record kept
+
+    assert call(app, "/api/live-settings", {"clips_per_day": "14", "looks_per_day": 60, "post_now": False, "chat": False})[0] == 200
+    limits = call(app, "/api/state")[1]["live"]["limits"]
+    assert (limits["clips_per_day"], limits["looks_per_day"], limits["post_now"], limits["chat"]) == (14, 60, False, False)
+    assert call(app, "/api/live-settings", {"clips_per_day": 0})[1]["error"] == "Between 1 and 60."
+    assert call(app, "/api/live-settings", {"looks_per_day": "many"})[1]["error"] == "Type a whole number."
+
+    assert call(app, "/api/live", {"on": False})[0] == 200
+    assert settings.load(app.data)["live"]["enabled"] is False and len(started) == 1  # the watch reads this and stops by itself
+    assert not call(app, "/api/state")[1]["live"]["on"]

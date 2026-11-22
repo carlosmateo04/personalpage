@@ -48,15 +48,17 @@ to hands-off public posts on TikTok:
 ## 3. Footage: where it comes from and where the run happens
 
 `config.toml` takes footage from the show's official channel only
-(`@Alofokeradioshow`): the stream on air is recorded for half an hour per run,
-and the most replayed stretches of finished streams are downloaded.
+(`@Alofokeradioshow`). The show is live around the clock, so the live watch
+(the app's Live tab) records the stream without a break and clips what stands
+out as it happens; a run, besides, takes the most replayed stretches of the
+channel's finished streams and uploads.
 
 Two things only you can settle:
 
 - **Where the run happens.** YouTube refuses downloads from cloud machines, so
   the run has to happen on a home internet connection: your own computer, with
-  the app (`LOCAL.md`). The show is on air around the clock, so set the run to
-  repeat every few hours (Accounts, Daily run) and leave the computer on.
+  the app (`LOCAL.md`). Switch the live watch on (Live tab) and leave the
+  computer on and awake: what happens while it is off is not recorded.
 - **The terms.** Keep your own copy of Alofoke's statement about clips. It
   covers Facebook, Instagram, TikTok and X, under each platform's rules. It
   does not make a clip "original" in a platform's eyes: for a platform's own
@@ -66,4 +68,4 @@ Two things only you can settle:
 
 Follow the Business tab from the top: check everything, connect, make a first
 clip, post it, look at it while signed out, then switch on "Post
-automatically" and the repeating run.
+automatically" and the live watch.

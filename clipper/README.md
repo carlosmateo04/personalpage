@@ -15,11 +15,13 @@ it as a business: `ACCOUNTS.md`.
 
 ## The model
 
-1. **Take.** Each run goes to the show's official YouTube channel
-   (`@Alofokeradioshow`): the stream that is on air is recorded for half an
-   hour from that moment, and of each finished stream the stretches viewers
-   replayed most are downloaded, six minutes each, a few per run. Only videos
-   whose title names the show are taken; the channel has other programmes.
+1. **Take.** The show is live around the clock for six weeks, so the live
+   watch records its stream on the official YouTube channel
+   (`@Alofokeradioshow`) without a break, listens to every ten minutes of it,
+   and passes on the stretches that stand out (see "The live watch" below).
+   A run, besides, takes the stretches viewers replayed most from any
+   finished stream or upload of the channel. Only videos whose title names
+   the show are taken; the channel has other programmes.
 2. **Hear.** What is said is written down, word by word with its timing, by a
    multilingual speech model on this computer (Spanish with its accents).
 3. **Find.** Claude is shown each recording as a storyboard with what is said
@@ -32,7 +34,8 @@ it as a business: `ACCOUNTS.md`.
    starts, and writes the title, headline, search tags and on-screen notes in
    Spanish. It names a person only when the name is said or shown.
 6. **Credit.** The show is named on the clip and in every caption.
-7. **Post.** Four clips a day on TikTok, Instagram and Facebook.
+7. **Post.** At seven posting times a day on TikTok, Instagram and Facebook;
+   a big moment goes out straight away.
 
 ## On what terms the footage is used
 
@@ -57,6 +60,54 @@ What the statement does not settle: music played in the house belongs to its
 labels and can still be claimed, and each platform's own programme still pays
 only for videos it counts as original. Your own commentary on a clip is what
 meets that (see ACCOUNTS.md).
+
+## The live watch
+
+`[live]` in `config.toml`; `clipper/live.py`; the app's Live tab. A stream that
+never ends never becomes a video to download, so the watch works on it as it
+arrives, for as long as it is switched on and the computer is on:
+
+1. **Record.** ffmpeg copies the stream to disk in pieces of two minutes, one
+   after another with no gap (720p: about 1 GB an hour, cleared as it is
+   used). The stream's address is asked for again every five hours, before it
+   runs out, and after any stop. A second program follows the chat and keeps
+   only when each message was written, not who wrote it or what it said.
+2. **Listen.** Every ten minutes the newest pieces are joined into a stretch
+   that starts two minutes back in the one before, so a moment across the join
+   is whole in one of them. The stretch gets a score from 0 to 100 from:
+   - laughter, shouting, cheering and crying, heard by the sound-recognition
+     model that also hears music (on this computer);
+   - how loud its loudest ten seconds are against those of the hours before;
+   - how fast the chat moves against its usual pace, and Super Chats (the
+     show's votes are Super Chats);
+   - cue words in what is said: the sections' cues and `live.cue_words`
+     ("atención", "el ganador", "queda eliminado", "inmunidad", ...).
+   A stretch in which nothing stands out is let go without being transcribed,
+   which is most of the night.
+3. **Pick.** A stretch at or above the day's bar goes through the same steps
+   as any video. The bar is never under `floor` (25) and never over `sure`
+   (60); in between it sits where about `looks_per_day` (48) stretches a day
+   pass, going by the day so far. Claude is shown the stretch's frames and
+   what is said, told what was heard and where, and picks at most
+   `clips_per_block` (2) moments; each is checked, edited and rendered like
+   any clip. `clips_per_day` (10) caps a day's clips, except for a stretch at
+   or above `sure`. A moment already clipped from the overlap is not clipped
+   again.
+4. **Post.** A clip takes the next posting time. One that Claude's editor
+   scores at `post_now_score` (85) or more is sent straight away instead: at
+   most `now_per_day` (4) a day and `now_gap_minutes` (45) apart. With "Post
+   automatically" off it waits in the app, and the phone gets a message.
+
+The app's Live tab has the switch, the limits, the day's counts, and every
+stretch with its score, what the score came from and what became of it. On
+Windows, switching it on also registers the task "Clipper live watch", which
+starts the watch again within ten minutes of the computer starting or of the
+watch falling over. Only one watch runs per channel; it and a run take turns
+at making clips. While the watch is on, a run leaves live streams to it.
+
+What it costs: one request to Claude per stretch looked at closely and one per
+clip made, so at most about 60 a day with the shipped limits. Listening to a
+twelve-minute stretch took about 80 seconds on four processor cores.
 
 ## Clipping something else
 
@@ -331,6 +382,7 @@ The full daily run (reads `config.toml`, posts nothing while `publish.mode = "dr
 | `execute` | Renders the planned clips and schedules them |
 | `run` | `plan`, `review` (when a key is saved), `execute` |
 | `approve [IDS] [--voiceover ID=FILE]` | Schedules clips held for review, optionally mixing in a voiceover |
+| `watch` | The live watch: records the stream, listens, clips what stands out. Runs until switched off in the app |
 | `status` | Pulls post links and view counts, rewrites the report |
 | `report` | Prints the report |
 
@@ -444,6 +496,12 @@ by hand. A second test does it hands-off with one command, with TikTok set to
 post publicly with the caption. The video site, the Claude API, Google, TikTok and Meta are local
 stand-ins; everything else is the real code path.
 
+`tests/test_live.py` covers the live watch: its parts on their own, then the
+whole of it on a stream that really is live. ffmpeg pushes footage into an HLS
+playlist in real time over HTTP, a script writes a chat file as the downloader
+would, and the watch records, listens, asks the stand-in Claude, renders a
+clip and posts it at once to the stand-in TikTok.
+
 ## Not yet verified against live services
 
 Everything above runs against stand-ins built from the documentation. Against
@@ -465,6 +523,14 @@ the real services, as of this writing:
   The speech model was tried on a clear Spanish sample, not on several
   Dominicans talking at once, where it will make more mistakes. The
   production's statement was read in press reports, not in its own text.
+- **The live watch:** recorded, listened to and clipped a stream that was
+  live on this machine, made with ffmpeg, not YouTube's. Not yet seen: that
+  YouTube hands the downloader an address ffmpeg can record from for hours,
+  that the chat file arrives as the downloader's source code says it does,
+  and how the sound model's laughter, shouting and cheering hold up on the
+  show's own sound, with music and many voices. The thresholds (`floor`,
+  `sure`, how sure the model must be) are first settings: the Live tab shows
+  every stretch's score and what it came from, which is what to tune them by.
 - **The rules for being paid:** read from the platforms' pages through web
   search and press reports, because those pages could not be opened from the
   machine this was built on; YouTube's seconds for graphic violence come from

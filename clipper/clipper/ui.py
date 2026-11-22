@@ -30,7 +30,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 from zoneinfo import ZoneInfo
 
-from . import (alerts, audience, channels, check, claude, config, connectors, desk, launch, learn, metadata, monetize, money, outbox, pipeline,
+from . import (alerts, audience, channels, check, claude, config, connectors, desk, launch, learn, live, metadata, monetize, money, outbox, pipeline,
                progress, publish, review, rights, settings, signin, upkeep, variants)
 from .connectors import tiktok
 from .connectors import ConnectorError
@@ -38,6 +38,7 @@ from .config import ROOT
 
 PAGE = Path(__file__).with_name("ui.html")
 TASK = "Clipper daily run"
+WATCH_TASK = "Clipper live watch"
 
 
 RETURNED = """<!doctype html><meta charset="utf-8"><title>Clipper</title>
@@ -356,6 +357,7 @@ class App:
             "posting": {**self.cached("posting", 3, lambda: self.posting(cfg)), "log": list(self.posting_log)},
             "ai": self.cached("ai", 3, lambda: self.ai(cfg)),
             "daily": self.daily(),
+            "live": live.status(cfg),
             "check": {"running": self.checking, "results": list(self.check_results), "at": self.check_at,
                       "summary": check.summary(self.check_results) if self.check_results and not self.checking else ""},
             "report": latest.read_text(encoding="utf-8") if latest.exists() else "",
@@ -597,6 +599,8 @@ class App:
             except (config.ConfigError, KeyError):
                 continue
             ledger = pipeline.ledger_of(cfg)
+            if channel["id"] == self.channel and cfg.live.enabled and cfg.live.url and not live.status(cfg)["running"]:
+                self.start_watch()  # switched on but not running (it fell over, or the computer was restarted): started again
             if hourly:
                 try:
                     progress.followers(cfg, fresh=True)
@@ -637,6 +641,55 @@ class App:
         done = subprocess.run(cmd, capture_output=True, text=True)
         if done.returncode != 0:
             raise Problem((done.stderr or done.stdout).strip()[-300:] or "could not change the daily run")
+
+    # --- the live watch -------------------------------------------------------------
+
+    def watch_command(self) -> list[str]:
+        cfg = self.cfg()
+        return [sys.executable, "-m", "clipper", *(["--config", self.config_path] if self.config_path else []), "watch",
+                "--log", str(cfg.data_root / "logs" / "live.log")]
+
+    def start_watch(self) -> None:
+        """Start the watch as a program of its own, so it keeps going when the app is closed. A second one leaves at once."""
+        more = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)} if os.name == "nt" else {"start_new_session": True}
+        subprocess.Popen(self.watch_command(), cwd=str(ROOT), env=self._env(self.cfg()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # noqa: S603
+                         stderr=subprocess.DEVNULL, **more)
+
+    def keep_watch(self, on: bool) -> None:
+        """On Windows a task brings the watch back within ten minutes of the computer starting or the watch falling over."""
+        script = ROOT.parent / "schedule.ps1"
+        if os.name != "nt" or not script.exists() or self.channel != channels.MAIN:
+            return
+        done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Watch" if on else "-WatchOff"],
+                              capture_output=True, text=True)
+        if done.returncode != 0:
+            raise Problem((done.stderr or done.stdout).strip()[-300:] or "could not change the live watch's task")
+
+    def set_live(self, on: bool) -> None:
+        cfg = self.cfg()
+        if on and not cfg.live.url:
+            raise Problem("No stream is set up to watch. Its address goes under [live] in config.toml.")
+        settings.update(cfg.data_root, {"live": {"enabled": bool(on)}})  # the watch reads this and stops by itself when it is switched off
+        self.keep_watch(on)
+        if on:
+            self.start_watch()
+
+    def set_live_limits(self, body: dict) -> None:
+        changes: dict = {}
+        for key, low, high in (("clips_per_day", 1, 60), ("looks_per_day", 1, 300)):
+            if key in body:
+                try:
+                    value = int(body[key])
+                except (TypeError, ValueError):
+                    raise Problem("Type a whole number.") from None
+                if not low <= value <= high:
+                    raise Problem(f"Between {low} and {high}.")
+                changes[key] = value
+        for key in ("post_now", "chat"):
+            if key in body:
+                changes[key] = bool(body[key])
+        if changes:
+            settings.update(self.cfg().data_root, {"live": changes})
 
     def act(self, name: str, body: dict) -> dict:
         cfg = self.cfg()
@@ -772,6 +825,10 @@ class App:
                 return {"ok": True, **self.tick()}
             elif name == "daily":
                 self.set_daily(bool(body.get("on")), str(body.get("at") or "06:00"), int(body.get("every") or 0))
+            elif name == "live":
+                self.set_live(bool(body.get("on")))
+            elif name == "live-settings":
+                self.set_live_limits(body)
             elif name == "open":
                 target = cfg.path("out")
                 if os.name == "nt":

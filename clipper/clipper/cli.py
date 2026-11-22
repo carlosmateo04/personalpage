@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import alerts, channels, check, claude, config, intake, media, outbox, pipeline, report, review, sections, transcribe, upkeep
+from .state import Lock
 from .bootstrap import js_runtime
 from .captions import build as build_captions
 from .metadata import build as build_meta
@@ -136,6 +137,18 @@ def cmd_run(cfg, args) -> int:
         pipeline._log(f"backup: {made.name}")
     upkeep.weekly(cfg, pipeline._log)  # video sites change; the downloader is kept current
     alerts.signins(cfg)
+    with Lock(cfg.path("state") / "making.lock", wait=0) as free:
+        pass
+    if not free:
+        pipeline._log("the live watch is making a clip; this run starts when it is done")
+    with Lock(cfg.path("state") / "making.lock", wait=3600) as held:  # one at a time
+        if not held:
+            pipeline._log("the live watch has been making clips for an hour; this run is left for the next time")
+            return 1
+        return _run(cfg)
+
+
+def _run(cfg) -> int:
     ledger = pipeline.ledger_of(cfg)
     result = pipeline.plan(cfg, ledger)
     if intake.downloader_failing():
@@ -189,6 +202,20 @@ def cmd_post(cfg, args) -> int:
     return 1 if counts["failed"] else 0
 
 
+def cmd_watch(cfg, args) -> int:
+    """Watch the live stream and clip what stands out, until the watch is switched off in the app."""
+    from . import live
+
+    def log(message: str) -> None:
+        pipeline._log(message)
+        if args.log:  # started by the app or by Windows, the watch has no window to print in
+            Path(args.log).parent.mkdir(parents=True, exist_ok=True)
+            with open(args.log, "a", encoding="utf-8") as fh:
+                fh.write(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} {message.strip()}\n")
+
+    return live.watch(args.config, cfg.pinned or None, log)
+
+
 def cmd_ui(cfg, args) -> int:
     from . import ui
 
@@ -240,6 +267,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("post", help="send the posts that are due and read back what became of them")
     p.add_argument("--log", help="also write what was sent to this file")
     p.set_defaults(fn=cmd_post)
+    p = sub.add_parser("watch", help="watch the live stream without a break and clip what stands out (switched on in the app)")
+    p.add_argument("--log", help="also write what happens to this file")
+    p.set_defaults(fn=cmd_watch)
     sub.add_parser("cleanup", help="delete old downloads and old clips").set_defaults(fn=cmd_cleanup)
     p = sub.add_parser("ui", help="open the Clipper app in your browser")
     p.add_argument("--port", type=int, default=8765)

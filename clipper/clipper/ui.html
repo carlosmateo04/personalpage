@@ -103,6 +103,7 @@
     <div class="brand"><i></i>Clipper</div>
     <span class="chip" id="chip-accounts"><span class="dot"></span><span>Accounts</span></span>
     <span class="chip" id="chip-daily"><span class="dot"></span><span>Daily run</span></span>
+    <span class="chip" id="chip-live" title="The live watch: records the stream without a break and clips what stands out"><span class="dot"></span><span>Live watch</span></span>
     <span class="chip" id="chip-channel" title="The channel in view. Each channel has its own accounts, clips and settings."><span>Channel</span></span>
     <span class="chip" id="chip-claude" title="The Claude account in use. Choose another to switch."><span class="dot"></span><span>Claude</span></span>
     <div class="grow"></div>
@@ -112,6 +113,7 @@
   <div class="progress" id="progress"><div id="progress-text"></div></div>
   <nav>
     <button data-tab="clips" class="active">Clips</button>
+    <button data-tab="live">Live</button>
     <button data-tab="business">Business</button>
     <button data-tab="activity">Activity</button>
     <button data-tab="settings">Settings</button>
@@ -131,6 +133,12 @@
     </div>
     <div class="grid" id="grid"></div>
     <div class="empty hide" id="empty"><h2 id="empty-title">No clips yet</h2><div id="empty-text">Click “Make clips now” and they will appear here as they are finished.</div></div>
+  </section>
+
+  <section id="tab-live" class="hide">
+    <div class="panel"><h2>Live watch</h2><p class="sub">Records the stream without a break while this computer is on, listens to every stretch of it, and makes clips of what stands out. It keeps going when this window is closed.</p><div id="l-status"></div></div>
+    <div class="panel"><h2>Today</h2><p class="sub" id="l-today-sub">What the watch has done since midnight.</p><div id="l-today"></div></div>
+    <div class="panel"><h2>What it heard</h2><p class="sub">Every stretch of the stream, newest first: its score from 0 to 100, what the score came from, and what became of it.</p><div id="l-blocks" class="scroll"></div></div>
   </section>
 
   <section id="tab-business" class="hide">
@@ -596,6 +604,9 @@ function renderShell() {
   $("chip-accounts").append(h("span", {class: "dot " + (connected() ? "on" : "off")}), h("span", {text: connected() ? "Posting to " : "Accounts "}), h("b", {text: connected() ? names : "not connected"}));
   $("chip-daily").innerHTML = "";
   $("chip-daily").append(h("span", {class: "dot " + (S.daily.on ? "on" : "")}), h("span", {text: "Daily run "}), h("b", {text: S.daily.on ? "on" : "off"}));
+  $("chip-live").innerHTML = "";
+  $("chip-live").append(h("span", {class: "dot " + (S.live.running && S.live.status === "watching" ? "on" : S.live.on ? "warn" : "")}), h("span", {text: "Live watch "}),
+    h("b", {text: !S.live.on ? "off" : S.live.running ? (S.live.status === "watching" ? "recording" : "waiting") : "starting"}));
   const log = $("log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
   log.textContent = run.log.length ? run.log.join("\n") : "No run yet.";
   if (atEnd) log.scrollTop = log.scrollHeight;
@@ -627,6 +638,7 @@ function renderShell() {
   renderAi();
   renderAccounts();
   renderBusiness();
+  renderLive();
   renderUpkeep();
   const plog = S.posting.log;
   $("posting-log").textContent = plog.length ? plog.join("\n") : "Nothing has been sent yet.";
@@ -652,6 +664,61 @@ function paint(id, data, build) {
 const cash = n => (n < 0 ? "−" : "") + (S.settings.money.currency === "USD" ? "$" : "") + Math.abs(n).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}) + (S.settings.money.currency === "USD" ? "" : " " + S.settings.money.currency);
 const goTab = t => document.querySelector(`nav button[data-tab="${t}"]`).click();
 function field(label, input) { return h("div", {}, h("label", {text: label}), input); }
+
+// ---- live ------------------------------------------------------------------
+const HEARD_WORD = {laughter: "laughter", shouting: "shouting", cheering: "cheering", crying: "crying"};
+function heardChips(p) {
+  const out = [];
+  for (const k of Object.keys(HEARD_WORD)) if (p[k]) out.push(`${HEARD_WORD[k]} ${p[k]} s`);
+  if (p.loud >= 0.3) out.push(p.loud >= 0.8 ? "much louder than usual" : "louder than usual");
+  if (p.chat_x >= 1.5) out.push(`chat ×${p.chat_x}`);
+  if (p.superchats) out.push(`${p.superchats} Super Chat${p.superchats === 1 ? "" : "s"}`);
+  if (p.said && p.said.length) out.push("said: " + p.said.slice(0, 4).join(", "));
+  return out;
+}
+function renderLive() {
+  const L = S.live, T = L.today || {}, lim = L.limits;
+  paint("l-status", [L.on, L.running, L.status, L.note, L.stream, L.chat, L.behind, L.set_up, lim], () => {
+    const recording = L.running && L.status === "watching";
+    const line = !L.set_up ? "No stream is set up to watch. Its address goes under [live] in config.toml."
+      : !L.on ? "Off. Nothing is being recorded."
+      : !L.running ? "Starting. If this stays for more than a minute, switch it off and on again."
+      : recording ? `Recording: ${L.stream.title}` : `Waiting: ${L.note || "looking for the stream"}`;
+    const facts = [];
+    if (recording && L.stream.viewers) facts.push(`${L.stream.viewers.toLocaleString()} watching when it was last asked`);
+    if (recording) facts.push(L.chat.on ? `chat followed: ${Math.round(L.chat.per_minute)} messages a minute lately` : (lim.chat ? "chat not followed yet" : "chat not followed"));
+    if (recording && L.behind > lim.block_minutes * 2) facts.push(`${L.behind} min of recording waiting to be listened to`);
+    if (L.on && L.running && L.note && recording) facts.push(L.note);
+    const clips = h("input", {type: "number", min: 1, max: 60, value: lim.clips_per_day, style: "max-width:6rem", "aria-label": "Clips a day at most"});
+    const looks = h("input", {type: "number", min: 1, max: 300, value: lim.looks_per_day, style: "max-width:6rem", "aria-label": "Closer looks a day"});
+    const now = h("input", {type: "checkbox", checked: lim.post_now}), chat = h("input", {type: "checkbox", checked: lim.chat});
+    return [
+      h("div", {class: "row", style: "align-items:center"}, h("span", {class: "dot " + (recording ? "on" : L.on ? "warn" : "")}), h("b", {text: line, style: "flex:1;min-width:12rem;overflow-wrap:anywhere"}),
+        L.set_up ? h("button", {class: "btn" + (L.on ? "" : " primary"), text: L.on ? "Switch off" : "Switch on",
+          onclick: () => act("/api/live", {on: !L.on}, L.on ? "Switched off. The recording stops within a few seconds." : "Switched on. It finds the stream and starts recording.")}) : null),
+      facts.length ? h("p", {class: "meta", style: "margin:8px 0 0", text: facts.join(" · ")}) : null,
+      h("div", {class: "form", style: "margin-top:16px"},
+        field("Clips a day at most", clips), field("Closer looks a day (one request to Claude each)", looks),
+        h("label", {class: "check"}, now, `Post a big moment straight away (at most ${lim.now_per_day} a day)`),
+        h("label", {class: "check"}, chat, "Follow the stream's chat")),
+      h("div", {class: "row", style: "margin-top:12px"}, h("button", {class: "btn small", text: "Save", onclick: () =>
+        act("/api/live-settings", {clips_per_day: clips.value, looks_per_day: looks.value, post_now: now.checked, chat: chat.checked}, "Saved. The watch picks it up within seconds.")})),
+    ];
+  });
+  $("l-today-sub").textContent = T.date ? `Since midnight. A stretch must score ${L.bar} or more today to be looked at closely.` : "Nothing yet today.";
+  paint("l-today", T, t => !t.date ? null : h("div", {class: "form"},
+    [["Recorded and heard", `${Math.floor((t.minutes || 0) / 60)} h ${(t.minutes || 0) % 60} min`], ["Stretches heard", t.heard || 0], ["Quiet ones let go", t.quiet || 0],
+     ["Looked at closely", `${t.looked || 0} of ${lim.looks_per_day}`], ["Clips made", `${t.clips || 0} of ${lim.clips_per_day}`], ["Posted straight away", `${t.now || 0} of ${lim.now_per_day}`]]
+      .map(([k, v]) => h("div", {}, h("div", {class: "meta", text: k}), h("b", {text: String(v)}))),
+    t.skipped_minutes ? h("div", {}, h("div", {class: "meta", text: "Let go unheard (fell behind)"}), h("b", {class: "bad", text: `${t.skipped_minutes} min`})) : null));
+  paint("l-blocks", L.blocks, blocks => !blocks.length ? h("p", {class: "sub", text: "Nothing heard yet. The first stretch is listened to about ten minutes after the recording starts."})
+    : h("table", {class: "t"}, h("thead", {}, h("tr", {}, ["When", "Score", "What was heard", "What became of it"].map(x => h("th", {text: x})))),
+      h("tbody", {}, blocks.slice().reverse().map(b => h("tr", {},
+        h("td", {text: new Date(b.at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) + ` · ${Math.round(b.minutes)} min`, style: "white-space:nowrap"}),
+        h("td", {style: "min-width:5.5rem"}, h("b", {text: String(b.score)}), h("div", {class: "bar2"}, h("i", {class: b.clips.length ? "" : "part", style: `width:${b.score}%`}))),
+        h("td", {text: heardChips(b.heard).join(" · ") || "nothing in particular"}),
+        h("td", {}, b.outcome, b.clips.map(c => h("div", {class: "meta", text: (c.now ? "Posted straight away: " : "Clip: ") + c.title}))))))));
+}
 
 function renderBusiness() {
   const B = S.business;
@@ -1027,7 +1094,7 @@ async function refresh() {
 }
 document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
-  ["clips", "business", "activity", "settings", "accounts"].forEach(t => $("tab-" + t).classList.toggle("hide", t !== b.dataset.tab));
+  ["clips", "live", "business", "activity", "settings", "accounts"].forEach(t => $("tab-" + t).classList.toggle("hide", t !== b.dataset.tab));
   if (b.dataset.tab === "settings" && S) fillSettings();
 }));
 document.querySelectorAll("[data-filter]").forEach(b => b.addEventListener("click", () => { filter = b.dataset.filter; renderClips(); }));

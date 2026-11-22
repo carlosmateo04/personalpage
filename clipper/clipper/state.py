@@ -21,6 +21,9 @@ from typing import Any
 KINDS = ("sources", "clips")
 
 
+RUNS = 400  # runs remembered: the live watch logs one for every stretch it clips from
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -150,7 +153,7 @@ class Ledger:
                         del mine[key]  # deleted elsewhere
             # Runs logged elsewhere since the last read, then the ones logged here.
             elsewhere = [run for run in disk.get("runs", []) if run not in self.data.get("runs", [])]
-            self.data["runs"] = (self.data.get("runs", [])[:self._runs] + elsewhere + self.data.get("runs", [])[self._runs:])[-90:]
+            self.data["runs"] = (self.data.get("runs", [])[:self._runs] + elsewhere + self.data.get("runs", [])[self._runs:])[-RUNS:]
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.data, indent=1, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
             _retry(lambda: os.replace(tmp, self.path))  # a reader in another process can hold the file for an instant
@@ -163,4 +166,4 @@ class Ledger:
         return [c for c in self.clips.values() if c.get("source_id") == source_id]
 
     def log_run(self, summary: dict) -> None:
-        self.data["runs"] = (self.data.get("runs", []) + [{"at": now_iso(), **summary}])[-90:]
+        self.data["runs"] = (self.data.get("runs", []) + [{"at": now_iso(), **summary}])[-RUNS:]

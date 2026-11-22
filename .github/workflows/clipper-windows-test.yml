@@ -183,6 +183,19 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'schedule.ps1') -Off
           if (Get-ScheduledTask -TaskName 'Clipper daily run' -ErrorAction SilentlyContinue) { throw 'the daily task was not removed' }
           if (Get-ScheduledTask -TaskName 'Clipper posting' -ErrorAction SilentlyContinue) { throw 'the posting task was not removed' }
+          # The live watch: a task starts it again by itself, without a window and with no time limit; switched off, it leaves at once.
+          powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'schedule.ps1') -Watch
+          $watch = Get-ScheduledTask -TaskName 'Clipper live watch'
+          Write-Host "live watch runs: $($watch.Actions[0].Execute) $($watch.Actions[0].Arguments) (time limit $($watch.Settings.ExecutionTimeLimit), second start $($watch.Settings.MultipleInstances))"
+          if ($watch.Actions[0].Execute -notlike '*pythonw.exe' -or $watch.Actions[0].Arguments -notlike '* watch --log *') { throw 'the live watch task does not start the watch without a window' }
+          if ($watch.Settings.ExecutionTimeLimit -ne 'PT0S') { throw "the live watch task has a time limit ($($watch.Settings.ExecutionTimeLimit))" }
+          if ("$($watch.Settings.MultipleInstances)" -ne 'IgnoreNew') { throw 'a second start of the live watch is not ignored' }
+          $run = Start-Process -FilePath $watch.Actions[0].Execute -ArgumentList $watch.Actions[0].Arguments -WorkingDirectory $watch.Actions[0].WorkingDirectory -PassThru -Wait
+          if ($run.ExitCode -ne 0) { throw "the watch command failed with exit code $($run.ExitCode)" }
+          $said = Get-Content (Join-Path $root 'data\logs\live.log') -Raw
+          if ($said -notlike '*the live watch is switched off*') { throw "the watch did not say that it is switched off: $said" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'schedule.ps1') -WatchOff
+          if (Get-ScheduledTask -TaskName 'Clipper live watch' -ErrorAction SilentlyContinue) { throw 'the live watch task was not removed' }
 
       - name: The app starts and shows the clips; the desktop shortcut exists
         shell: powershell

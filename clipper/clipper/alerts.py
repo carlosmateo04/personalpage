@@ -13,8 +13,9 @@ from datetime import datetime, timedelta, timezone
 from . import settings, store
 from .config import Config
 
-EVENTS = {"ready": "Clips are ready", "failed": "A post or a run failed", "signin": "A sign-in needs renewing", "claim": "A claim, strike or takedown"}
-TAGS = {"ready": "clapper", "failed": "warning", "signin": "key", "claim": "rotating_light"}
+EVENTS = {"ready": "Clips are ready", "failed": "A post or a run failed", "signin": "A sign-in needs renewing", "claim": "A claim, strike or takedown",
+          "moment": "A big moment on the live stream"}
+TAGS = {"ready": "clapper", "failed": "warning", "signin": "key", "claim": "rotating_light", "moment": "fire"}
 
 
 def topic(cfg: Config) -> str:

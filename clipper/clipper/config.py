@@ -327,7 +327,7 @@ class Alerts:
 
     enabled: bool = False
     server: str = "https://ntfy.sh"  # the notification service; the topic it is sent to is kept with the secrets
-    events: list[str] = field(default_factory=lambda: ["ready", "failed", "signin", "claim"])
+    events: list[str] = field(default_factory=lambda: ["ready", "failed", "signin", "claim", "moment"])
 
 
 @dataclass
@@ -343,6 +343,39 @@ class Progress:
 
     followers: dict[str, Any] = field(default_factory=dict)
     earnings: bool = False  # also ask YouTube for the channel's earnings figure (needs a further permission at sign-in)
+
+
+@dataclass
+class Live:
+    """The live watch: a stream that is on air around the clock is recorded without a break, every stretch
+    of it is listened to, and what stands out is clipped as it happens. See clipper/live.py."""
+
+    enabled: bool = False  # switched on and off in the app (Live)
+    url: str = ""  # the channel's streams page, or one stream's own address
+    title_any: list[str] = field(default_factory=list)  # the stream's title must contain one of these
+    title_none: list[str] = field(default_factory=list)  # and none of these
+    creator: str = ""  # who is credited; left empty, the channel's name
+    permission: str = ""  # on what basis the stream may be clipped
+    section: str = ""  # section the clips go to unless their content says otherwise
+    quality: int = 720  # picture height recorded: 720 keeps a day of recording near 25 GB before it is cleared
+    piece_seconds: int = 120  # the recorder writes the stream in pieces this long
+    block_minutes: float = 10.0  # how much new footage is listened to at a time
+    overlap_minutes: float = 2.0  # each stretch starts this far back in the one before, so a moment across the join is whole in one of them
+    floor: int = 25  # a stretch scoring under this (0 to 100) is let go
+    sure: int = 60  # a stretch scoring this or more is always looked at
+    looks_per_day: int = 48  # about how many stretches a day go on to the clip maker (one request to Claude each, plus one per clip)
+    clips_per_day: int = 10  # clips made from the stream in a day, big moments aside
+    clips_per_block: int = 2  # clips taken from one stretch at most
+    post_now: bool = True  # a big moment is posted straight away instead of at the next posting time
+    post_now_score: int = 85  # Claude's score (0 to 100) from which a clip counts as a big moment
+    now_per_day: int = 4  # posts sent straight away in a day, at most
+    now_gap_minutes: int = 45  # and at least this far apart
+    chat: bool = True  # follow the stream's chat: how fast it moves is the audience's reaction
+    chat_lag: float = 8.0  # seconds the chat runs behind what it reacts to
+    cue_words: list[str] = field(default_factory=list)  # words that mark a moment, besides the sections' cues
+    backlog_minutes: int = 60  # recorded footage waiting to be listened to beyond this is let go, oldest first
+    renew_hours: float = 5.0  # the stream's address is asked for again this often; it stops working after some hours
+    look_every: int = 120  # seconds between looks for the stream while none is on air
 
 
 @dataclass
@@ -411,6 +444,7 @@ class Config:
     phone: Phone = field(default_factory=Phone)
     progress: Progress = field(default_factory=Progress)
     audience: Audience = field(default_factory=Audience)
+    live: Live = field(default_factory=Live)
     captures: list[str] = field(default_factory=list)  # folders your own gameplay is recorded to; set in the app
     search: Search = field(default_factory=Search)
     edition: str = ""  # what the settings on this computer were made for (set by the app; see settings.migrate)

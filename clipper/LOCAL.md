@@ -30,8 +30,13 @@ desktop, and opens the app in your browser.
 
 In the app:
 
-- **Make clips now** records the next half hour of La Casa de Alofoke 3's live stream, takes the
-  most replayed stretches of its finished streams, and cuts the clips. Progress shows at the top and under Activity.
+- **Live** is where the show is clipped from. Switch the live watch on and it records
+  La Casa de Alofoke 3's stream without a break while the computer is on, listens to every
+  ten minutes of it, and makes clips of what stands out. The tab shows what it is recording,
+  what it heard in each stretch and what became of it. It keeps going with this window closed;
+  the computer has to stay on and awake (Windows: Settings, System, Power, "never" for sleep).
+- **Make clips now** takes the most replayed stretches of the channel's finished streams and
+  uploads about the show, and cuts the clips. Progress shows at the top and under Activity.
 - **Clips** shows each finished clip with a player. Edit its title and caption,
   then post it now, send it to the next free posting time, or drop it.
 - **Accounts** sets up Claude (sign in with a Claude Console account, an API

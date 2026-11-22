@@ -45,7 +45,8 @@ class Analysis:
     words: list[Word]  # the same, word by word with timings
 
 
-def analyse(cfg: Config, path: Path, source_id: str, chat: list[float] | None = None, views: int = 0) -> Analysis:
+def analyse(cfg: Config, path: Path, source_id: str, chat: list[float] | None = None, views: int = 0,
+            boosts: list[tuple[float, float]] | None = None) -> Analysis:
     """Transcribe one video and work out its clip candidates.
 
     A short video (a Twitch clip, say) is already somebody's highlight, so it becomes
@@ -64,7 +65,7 @@ def analyse(cfg: Config, path: Path, source_id: str, chat: list[float] | None = 
     if info.duration <= m.whole_clip_max:
         score = round(math.log10(views + 10), 3)  # more-watched clips rank higher
         return Analysis([moments.Candidate(0.0, round(info.duration, 2), round(info.duration / 2, 2), score, words)], info.duration, True, text, words)
-    found = moments.find(m, wav, words, info.duration, chat, cues=sections.all_cues(cfg))
+    found = moments.find(m, wav, words, info.duration, chat, cues=sections.all_cues(cfg), extra=boosts)
     if not found and info.duration <= 300:
         end = round(info.duration - 2, 2)
         start = round(max(0.0, end - m.max_len), 2)
@@ -92,7 +93,8 @@ def _by_turns(pool: list[dict], favour: dict[str, float] | None = None) -> list[
     return out
 
 
-def plan(cfg: Config, ledger: Ledger, now: datetime | None = None, log: Log = _log) -> dict:
+def plan(cfg: Config, ledger: Ledger, now: datetime | None = None, log: Log = _log, items: list[intake.Item] | None = None) -> dict:
+    """Plan clips from the sources' new footage, or from the footage given (the live watch hands over one stretch at a time)."""
     now = now or datetime.now(timezone.utc)
     run_id = now.strftime("%Y%m%d-%H%M%S")
     run_dir = cfg.path("out") / run_id
@@ -107,7 +109,7 @@ def plan(cfg: Config, ledger: Ledger, now: datetime | None = None, log: Log = _l
     for stale in [k for k, c in ledger.clips.items() if c.get("status") == "planned"]:
         del ledger.clips[stale]
 
-    for item in intake.collect(cfg, ledger, log):
+    for item in (intake.collect(cfg, ledger, log) if items is None else items):
         log(f"analysing: {item.name[:70]}")
 
         def leave_out(reason: str) -> None:
@@ -125,7 +127,7 @@ def plan(cfg: Config, ledger: Ledger, now: datetime | None = None, log: Log = _l
                     leave_out(f"streamer facecam ({where})")
                     continue
             log(f"  transcribing {minutes:.0f} min of audio and looking for highlights (about {max(1, round(minutes / 6))} min)")
-            found = analyse(cfg, item.path, item.source_id, intake.load_chat(item.chat_file), item.views)
+            found = analyse(cfg, item.path, item.source_id, intake.load_chat(item.chat_file), item.views, item.boosts)
         except (media.MediaError, transcribe.TranscribeError) as exc:
             problems.append(f"{item.name}: {exc}")
             ledger.sources[item.source_id] = {"name": item.name, "origin": item.origin, "status": "failed", "reason": str(exc)[:300], "processed": now_iso()}
@@ -148,7 +150,8 @@ def plan(cfg: Config, ledger: Ledger, now: datetime | None = None, log: Log = _l
         if scouting and not whole:
             try:
                 picked = scout.find(cfg, item.path, item.title or item.name, item.creator, duration, found.words,
-                                    cfg.path("work") / "audio" / f"{item.source_id}.wav", cands, cfg.path("work") / "boards", item.source_id, log)
+                                    cfg.path("work") / "audio" / f"{item.source_id}.wav", cands, cfg.path("work") / "boards", item.source_id, log,
+                                    signals=item.signals)
             except (claude.ClaudeError, media.MediaError) as exc:
                 notes.append(f"{item.name}: Claude could not look at the video ({exc}); the loudness finder was used")
                 log(f"  Claude could not look at this video ({exc}); using the loudness finder")
@@ -166,6 +169,8 @@ def plan(cfg: Config, ledger: Ledger, now: datetime | None = None, log: Log = _l
             reasons = gates.check(cfg, cand, item.source_id, ledger, whole)
             if not reasons and any(cand.start < b and cand.end > a for a, b in avoid):
                 reasons = ["overlaps a stretch where someone talks about the game"]
+            if not reasons and any(min(cand.end, b) - max(cand.start, a) > cfg.gates.max_overlap * cand.duration for a, b in item.avoid):
+                reasons = ["already clipped from the stretch before"]
             if not reasons and not whole:  # a passage of a long video gets its own look
                 reasons = presenter.check(cfg, item.path, cand.start, cand.end, cand.text)
             elif not reasons and cfg.filters.no_cutscenes:  # a short video used whole was checked for faces and talk above
@@ -348,10 +353,16 @@ def cover_of(video: Path) -> Path:
     return video.with_name(video.stem + ".cover.jpg")
 
 
-def _send(cfg: Config, ledger: Ledger, rec: dict, clip_meta: dict, video: Path, now: datetime, log: Log) -> None:
-    """Give a finished clip its posting time and put it in the outbox (or, in a dry run, write down what would be sent)."""
+def _send(cfg: Config, ledger: Ledger, rec: dict, clip_meta: dict, video: Path, now: datetime, log: Log, at_once: bool = False) -> None:
+    """Give a finished clip its posting time and put it in the outbox (or, in a dry run, write down what would be sent).
+
+    `at_once` sends it now instead of at its slot: a big moment from a live stream is worth most while people are talking about it.
+    """
     slot = datetime.fromisoformat(rec["slot"])
-    if slot <= now:
+    if at_once:
+        slot = now
+        rec["slot"], rec["at_once"] = now.isoformat(), True
+    elif slot <= now:
         fresh = schedule.next_slots(cfg.schedule, now, ledger.taken_slots(), 1)
         if not fresh:
             raise publish.PublishError("no free posting slot")
@@ -359,7 +370,7 @@ def _send(cfg: Config, ledger: Ledger, rec: dict, clip_meta: dict, video: Path, 
         rec["slot"] = slot.isoformat()
     local = slot.astimezone(ZoneInfo(cfg.schedule.timezone)).strftime("%a %d %b %H:%M %Z")
     if cfg.publish.mode == "live":
-        result = outbox.enqueue(cfg, ledger, rec, slot, now=now)
+        result = outbox.enqueue(cfg, ledger, rec, None if at_once else slot, now=now)
         left = "".join(f"; not {name} ({why})" for name, why in result["skipped"].items())
         log(f"  {rec['id']} scheduled for {local} (live: {', '.join(result['queued'])}{left})")
     else:
@@ -419,7 +430,7 @@ def execute(cfg: Config, ledger: Ledger, plan_path: Path | None = None, now: dat
                 log(f"  {rec['id']} rendered but not posted by itself: {waits}")
             else:
                 try:
-                    _send(cfg, ledger, rec, clip["meta"], video, now, log)
+                    _send(cfg, ledger, rec, clip["meta"], video, now, log, at_once=bool(clip.get("now")))
                 except publish.PublishError as exc:  # the clip is made; it only could not be queued
                     rec["status"], rec["error"] = "held", str(exc)[:400]
                     data.setdefault("notes", []).append(f"{clip['id']} was made but not queued for posting: {exc}")

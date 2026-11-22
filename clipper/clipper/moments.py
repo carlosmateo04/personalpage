@@ -76,7 +76,7 @@ def _robust_z(x: np.ndarray, window: int) -> np.ndarray:
 def _smooth(x: np.ndarray, sigma: float) -> np.ndarray:
     radius = int(sigma * 3)
     k = np.exp(-0.5 * (np.arange(-radius, radius + 1) / sigma) ** 2)
-    return np.convolve(x, k / k.sum(), mode="same")
+    return np.convolve(x, k / k.sum(), mode="full")[radius:radius + len(x)]  # as long as x, also when x is shorter than the kernel
 
 
 def loudness_db(wav: Path) -> np.ndarray:
@@ -93,10 +93,11 @@ def _density(hits: np.ndarray, sigma: float) -> np.ndarray:
     """Hits within a few seconds of each moment: one hit counts 1 at its own time and fades with distance."""
     radius = int(sigma * 3)
     kernel = np.exp(-0.5 * (np.arange(-radius, radius + 1) / sigma) ** 2)
-    return np.convolve(hits, kernel, mode="same")
+    return np.convolve(hits, kernel, mode="full")[radius:radius + len(hits)]
 
 
-def score_track(cfg: Moments, wav: Path, words: list[Word], chat_times: list[float] | None = None, cues: list[str] | None = None) -> np.ndarray:
+def score_track(cfg: Moments, wav: Path, words: list[Word], chat_times: list[float] | None = None, cues: list[str] | None = None,
+                extra: list[tuple[float, float]] | None = None) -> np.ndarray:
     db = loudness_db(wav)
     n = len(db)
     loud = np.clip(_robust_z(db, int(180 / HOP)), 0, 4)
@@ -110,7 +111,7 @@ def score_track(cfg: Moments, wav: Path, words: list[Word], chat_times: list[flo
         if w.w.endswith("!") or w.w.endswith("?"):
             hype[b] += 1.0
         context = " ".join(x.w for x in words[i : i + 5]).lower()
-        context = re.sub(r"[^a-z' ]", "", context)
+        context = re.sub(r"[^\w' ]", "", context)  # letters of any language: "eliminación" keeps its accent
         for p in patterns:
             if p.match(context):
                 hype[b] += 1.0
@@ -131,6 +132,12 @@ def score_track(cfg: Moments, wav: Path, words: list[Word], chat_times: list[flo
                 chat[int(t / HOP)] += 1
         chat = _smooth(chat, 4 / HOP)
         score += cfg.w_chat * np.clip(_robust_z(chat, int(300 / HOP)), 0, 4)
+    if extra:  # reactions heard in the sound (laughter, shouting, cheering), each a time and a strength from 0 to 1
+        heard = np.zeros(n)
+        for t, strength in extra:
+            if 0 <= t < n * HOP:
+                heard[int(t / HOP)] += strength
+        score += 2.0 * np.clip(_smooth(heard, 4 / HOP) * (8 / HOP) ** 0.5, 0, 2)
     return score
 
 
@@ -215,9 +222,10 @@ def _plain_window(cfg: Moments, peak: float, onset: float, offset: float, words:
     return round(start, 2), round(end, 2)
 
 
-def find(cfg: Moments, wav: Path, words: list[Word], total: float, chat_times: list[float] | None = None, limit: int = 24, cues: list[str] | None = None) -> list[Candidate]:
+def find(cfg: Moments, wav: Path, words: list[Word], total: float, chat_times: list[float] | None = None, limit: int = 24, cues: list[str] | None = None,
+         extra: list[tuple[float, float]] | None = None) -> list[Candidate]:
     """Best non-overlapping clip candidates, strongest first. Works with or without speech."""
-    score = score_track(cfg, wav, words, chat_times, cues)
+    score = score_track(cfg, wav, words, chat_times, cues, extra)
     sents = sentences(words)
     picked: list[Candidate] = []
     for i in _peaks(score, int(8 / HOP)):

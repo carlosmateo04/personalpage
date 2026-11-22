@@ -115,7 +115,7 @@ def step_for(cfg: Config, duration: float) -> float:
 
 
 def brief(cfg: Config, title: str, creator: str, duration: float, step: float, words: list[Word],
-          spots: list[tuple[float, float]], detector: list[moments.Candidate], limit: int) -> str:
+          spots: list[tuple[float, float]], detector: list[moments.Candidate], limit: int, signals: str = "") -> str:
     m = cfg.moments
     loud = ", ".join(f"{media.clock(t)} ({strength:g})" for t, strength in sorted(spots)) or "nothing stands out"
     picks = ", ".join(f"{media.clock(c.start)}-{media.clock(c.end)}" for c in sorted(detector, key=lambda c: c.start)) or "nothing"
@@ -127,7 +127,8 @@ def brief(cfg: Config, title: str, creator: str, duration: float, step: float, w
         f"What is said, with times:\n{said(words)}\n\n"
         f"Where the sound stands out (time, strength): {loud}\n"
         f"What the loudness detector would clip: {picks}\n\n"
-        f"Sections:\n{sections.guide(cfg)}\n\n"
+        + (f"{signals}\n\n" if signals else "")
+        + f"Sections:\n{sections.guide(cfg)}\n\n"
         f"What the channel wants: {cfg.ai.direction or 'no particular direction'}\n\n"
         + (f"{learned}\n\n" if (learned := learn.brief(cfg)) else "")
         + f"Each clip must run between {m.min_len:g} and {m.max_len:g} seconds. Pick at most {limit} moments."
@@ -178,7 +179,7 @@ def _score(pick: dict) -> int:
 
 
 def find(cfg: Config, video: Path, title: str, creator: str, duration: float, words: list[Word], wav: Path,
-         detector: list[moments.Candidate], board_dir: Path, name: str, log: Log = print) -> Scouted:
+         detector: list[moments.Candidate], board_dir: Path, name: str, log: Log = print, signals: str = "") -> Scouted:
     """Show Claude the whole video and return its picks. Raises claude.ClaudeError when it cannot be asked."""
     step = step_for(cfg, duration)
     boards = media.storyboard(video, duration, step, board_dir, name)
@@ -188,7 +189,7 @@ def find(cfg: Config, video: Path, title: str, creator: str, duration: float, wo
     for board in boards:
         content.append({"type": "text", "text": f"Frames from {media.clock(board['from'])} to {media.clock(board['to'])}:"})
         content.append(claude.image(Path(board["path"])))
-    content.append({"type": "text", "text": brief(cfg, title, creator, duration, step, words, spots, detector, limit)})
+    content.append({"type": "text", "text": brief(cfg, title, creator, duration, step, words, spots, detector, limit, signals)})
     log(f"  Claude is looking at the whole video ({sum(b['frames'] for b in boards)} frames)")
     answer = claude.ask(cfg, system(cfg), content, schema(cfg), effort=cfg.ai.scout_effort, purpose="scout")
     found = candidates(cfg, answer, words, duration, limit)

@@ -48,6 +48,7 @@ EDITABLE: dict[str, set[str]] = {
     "audience": {"enabled", "credit_comment"},
     "rights": {"claims_before_block", "block_channels"},
     "launch": {"seen_public"},
+    "live": {"enabled", "clips_per_day", "looks_per_day", "post_now", "chat"},
 }
 
 

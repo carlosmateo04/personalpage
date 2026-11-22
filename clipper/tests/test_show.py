@@ -55,6 +55,16 @@ def test_only_the_shows_own_channel_is_a_source_and_only_the_show_is_taken(shipp
     assert not intake.wanted(config.Source(**added), entry("REACCIÓN a la pelea de La Casa de Alofoke 3", 50_000, 600))  # someone else's take on it
 
 
+def test_the_live_watch_ships_set_up_for_the_shows_stream_and_switched_off(shipped):
+    live = shipped.live
+    assert not live.enabled and live.url == "https://www.youtube.com/@Alofokeradioshow/streams" and live.title_any == ["casa de alofoke", "la casa 3"]
+    assert live.creator == "Alofoke Radio Show" and live.permission == TERMS and rights.barred(shipped, {"creator": live.creator, "permission": live.permission}) != {}
+    assert (live.block_minutes, live.overlap_minutes, live.piece_seconds, live.quality) == (10, 2, 120, 720)
+    assert live.floor < live.sure < live.post_now_score and live.clips_per_day <= len(shipped.schedule.slots) + live.now_per_day  # what is made can be posted the same day
+    assert {"anuncio", "el ganador", "queda eliminado", "inmunidad"} <= set(live.cue_words)
+    assert "moment" in shipped.alerts.events
+
+
 # --- live streams and long streams -----------------------------------------------------------
 
 class Channel:

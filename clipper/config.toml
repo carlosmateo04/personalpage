@@ -77,6 +77,46 @@ hashtags = ["#momentos", "#viral"]
 keyword = "Momentos"
 
 # ---------------------------------------------------------------------------
+# The live watch. The show is on air around the clock for six weeks and never
+# becomes a finished video, so the stream is recorded without a break while
+# this computer is on, every ten minutes of it are listened to, and what stands
+# out is clipped as it happens. Switched on and off in the app (Live).
+#   floor, sure     a stretch scores 0 to 100 on what was heard in it (laughter,
+#                   shouting, cheering, crying, how loud it gets against the
+#                   hours before, how fast the chat moves, Super Chats, cue
+#                   words). Under `floor` it is let go; from `sure` it is always
+#                   looked at; in between, the best of the day so far.
+#   looks_per_day   about how many stretches a day go on to the clip maker.
+#                   Each is one request to Claude, plus one per clip made.
+#   post_now        a clip Claude scores at `post_now_score` or more is posted
+#                   straight away instead of at the next posting time.
+# ---------------------------------------------------------------------------
+[live]
+enabled = false
+url = "https://www.youtube.com/@Alofokeradioshow/streams"
+title_any = ["casa de alofoke", "la casa 3"]   # the channel streams other programmes too
+creator = "Alofoke Radio Show"
+permission = "Alofoke Media Group's public statement for season 3: clips may be shared and monetized on Facebook, Instagram, TikTok and X; not on YouTube"
+section = "moments"
+quality = 720
+block_minutes = 10
+overlap_minutes = 2
+floor = 25
+sure = 60
+looks_per_day = 48
+clips_per_day = 10
+clips_per_block = 2
+post_now = true
+post_now_score = 85
+now_per_day = 4
+now_gap_minutes = 45
+chat = true
+# Words that mark an announcement or a result, besides the sections' cues.
+cue_words = ["atención", "atencion", "anuncio", "anunciar", "comunicado", "última hora", "ultima hora", "sorpresa", "noticia", "decisión", "decision",
+             "el ganador", "la ganadora", "ganaste", "queda eliminado", "queda eliminada", "abandona la casa", "sale de la casa", "entra a la casa",
+             "nuevo participante", "nueva participante", "votos", "votación", "votacion", "salvado", "salvada", "inmunidad", "líder", "lider", "sanción", "sancion"]
+
+# ---------------------------------------------------------------------------
 # Where footage comes from. One [[sources]] block per source.
 #   permission  on what basis the footage is used. Empty means none on file.
 #   section     where its clips go unless their content clearly says otherwise.
@@ -99,7 +139,7 @@ section = "moments"
 creator = "Alofoke Radio Show"   # as the credit names it
 permission = "Alofoke Media Group's public statement for season 3: clips may be shared and monetized on Facebook, Instagram, TikTok and X; not on YouTube"
 newest = true                    # the newest streams first, as the channel lists them
-live_minutes = 30                # the stream on air now: record the next half hour of it
+live_minutes = 30                # the stream on air now: record the next half hour of it (only while the live watch is off; see [live])
 windows = 3                      # a finished stream: three stretches per run, the most replayed first
 window_minutes = 6
 min_views = 0
@@ -230,7 +270,7 @@ rate_per_1k = 0.0                # the campaign's pay per 1,000 views; 0 hides t
 
 [schedule]
 timezone = "America/New_York"
-slots = ["11:30", "15:00", "19:00", "21:30"]   # one clip is posted in each slot, every day
+slots = ["09:30", "12:00", "14:30", "17:00", "19:30", "21:30", "23:30"]   # one clip is posted in each slot, every day; a show that is on all day fills them
 max_days_ahead = 3               # extra good clips fill the following days
 
 # Posting. The accounts are connected in the app under Accounts (see ACCOUNTS.md);
@@ -306,7 +346,7 @@ min_clips = 5            # clips with views a section needs before its results c
 [alerts]
 enabled = false
 server = "https://ntfy.sh"
-events = ["ready", "failed", "signin", "claim"]
+events = ["ready", "failed", "signin", "claim", "moment"]
 
 # Opening the app from a phone on your home network, with a private link. Off: only this computer.
 [phone]
