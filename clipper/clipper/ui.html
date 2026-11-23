@@ -61,6 +61,8 @@
   .panel h2 { margin: 0 0 4px; font-size: 17px; } .panel p.sub { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
   .form { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
   pre { background: #0a0b0e; border: 1px solid var(--line); border-radius: 10px; padding: 12px; overflow: auto; max-height: 420px; font: 12.5px/1.5 Consolas, ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  .personrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)) 40px; gap: 8px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  @media (max-width: 640px) { .personrow { grid-template-columns: 1fr 1fr; } }
   .searchrow { display: grid; grid-template-columns: 1fr 170px 40px; gap: 8px; margin-bottom: 8px; }
   .checkrow { display: grid; grid-template-columns: 14px minmax(0, 15rem) minmax(0, 1fr); gap: 4px 12px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--line); }
   .checkrow:first-child { margin-top: 14px; } .checkrow .dot { align-self: center; } .checkrow b { font-weight: 600; } .checkrow span.what { color: var(--muted); overflow-wrap: anywhere; }
@@ -182,7 +184,9 @@
         <label class="check game-only"><input type="checkbox" id="s-talk"> Leave out videos with someone talking over the game</label>
         <label class="check game-only"><input type="checkbox" id="s-cut"> Leave out story cutscenes</label>
         <label class="check"><input type="checkbox" id="s-bar"> Progress bar across the top of each clip</label>
+        <label class="check"><input type="checkbox" id="s-title-always"> Keep the title on the video for the whole clip</label>
       </div>
+      <div class="form" style="margin-top:14px"><div><label for="s-title-font">Font of the title on the video</label><select id="s-title-font"></select></div></div>
     </div>
     <div class="panel">
       <h2>Posting</h2><p class="sub">When clips go out and where.</p>
@@ -208,6 +212,11 @@
       <h2>The cut each platform gets</h2>
       <p class="sub">A clip is made once, at the length set under Clips. Where a platform's rule asks for a shorter one, Clipper makes a second version around the moment the clip builds to, with its own captions. A clip shorter than a platform's minimum is not sent there. 0 means no limit. These are the platforms' format rules for paid programmes; being paid also depends on the platform accepting the videos as original, which no cut or caption settles.</p>
       <div class="cuts" id="s-edits"></div>
+    </div>
+    <div class="panel">
+      <h2>Participants</h2><p class="sub">Who is in the show. Claude is given these names and says who is in each clip, going by names said in it or written on screen, never by looks. The caption then mentions their accounts on each platform and carries their hashtag. Fill in only accounts you have checked: an empty one is simply not mentioned.</p>
+      <div id="s-people"></div>
+      <button class="btn small" id="btn-add-person">Add a participant</button>
     </div>
     <div class="panel">
       <h2>Your own recordings</h2><p class="sub">Folders your own recordings land in (Xbox Game Bar, NVIDIA, OBS, your camera). Every run takes new recordings from them first, as your own footage: no credit line, and nothing a platform can call a repost. A file still being recorded is left for the next run.</p>
@@ -435,6 +444,15 @@ function buildCard(c) {
   const versions = (c.versions || []).length > 1 ? h("div", {class: "meta"}, "Versions: ", c.versions.flatMap((v, i) => [i ? " · " : "",
     h("a", {href: "#", title: "Play this version", text: `${clock(v.seconds)} for ${v.platforms.map(p => NAMES[p] || p).join(", ")}`,
       onclick: e => { e.preventDefault(); if (v.media && media.tagName === "VIDEO") { media.src = v.media; media.play().catch(() => {}); } }})])) : null;
+  // Who is in the clip: named by Claude from the list of participants; ticking here writes the captions again.
+  const roster = S.settings.people.map(p => p.name);
+  const who = !roster.length ? null : h("details", {}, h("summary", {text: (c.people || []).length ? "In this clip: " + c.people.join(", ") : "Nobody is named in this clip"}),
+    h("div", {class: "meta", style: "margin:8px 0", text: "Tick who takes part. The captions are written again with their accounts and hashtags; a caption you changed by hand is replaced."}),
+    h("div", {class: "row"}, roster.map(n => h("label", {class: "check"}, h("input", {type: "checkbox", value: n, checked: (c.people || []).includes(n), disabled: !ready}), n))),
+    ready ? h("div", {class: "row", style: "margin-top:8px"}, h("button", {class: "btn small", text: "Save who is in it", onclick: e => {
+      const picked = [...e.target.closest("details").querySelectorAll("input:checked")].map(x => x.value);
+      e.target.blur();  // the card is drawn again with the new captions; it is left alone while something in it has the focus
+      act("/api/clip", {id: c.id, people: picked}, "Captions written again"); }})) : null);
   const unfit = Object.entries(c.unfit || {}).map(([p, why]) => h("div", {class: "meta", style: "color:var(--warn)", text: `Not sent to ${NAMES[p] || p}: ${why}`}));
   // TikTok by hand: for a public post without TikTok's audit and without the posting service.
   const tkPost = (c.posts || {}).tiktok;
@@ -527,7 +545,7 @@ function buildCard(c) {
     h("details", {}, h("summary", {text: "YouTube description"}), desc),
     h("div", {class: "meta"}, "Footage: " + (c.creator || "unknown") + " · " + (c.permission || "no permission on file"),
       c.origin && c.origin.startsWith("http") ? [" · ", h("a", {href: c.origin, target: "_blank", rel: "noopener", text: "original"})] : null),
-    versions, unfit, moneyBox, commentary, claim,
+    versions, who, unfit, moneyBox, commentary, claim,
     posts.length ? h("div", {class: "posts"}, posts) : null,
     notes,
     c.busy ? h("div", {class: "meta", style: "color:var(--info)", text: c.busy + "…"}) : null,
@@ -669,6 +687,8 @@ function field(label, input) { return h("div", {}, h("label", {text: label}), in
 const HEARD_WORD = {laughter: "laughter", shouting: "shouting", cheering: "cheering", crying: "crying"};
 function heardChips(p) {
   const out = [];
+  if ((p.must || []).includes("fight")) out.push("signs of a fight");
+  if ((p.must || []).includes("announcement")) out.push("words of an announcement");
   for (const k of Object.keys(HEARD_WORD)) if (p[k]) out.push(`${HEARD_WORD[k]} ${p[k]} s`);
   if (p.loud >= 0.3) out.push(p.loud >= 0.8 ? "much louder than usual" : "louder than usual");
   if (p.chat_x >= 1.5) out.push(`chat ×${p.chat_x}`);
@@ -692,6 +712,7 @@ function renderLive() {
     const clips = h("input", {type: "number", min: 1, max: 60, value: lim.clips_per_day, style: "max-width:6rem", "aria-label": "Clips a day at most"});
     const looks = h("input", {type: "number", min: 1, max: 300, value: lim.looks_per_day, style: "max-width:6rem", "aria-label": "Closer looks a day"});
     const now = h("input", {type: "checkbox", checked: lim.post_now}), chat = h("input", {type: "checkbox", checked: lim.chat});
+    const fights = h("input", {type: "checkbox", checked: lim.fights}), told = h("input", {type: "checkbox", checked: lim.announcements});
     return [
       h("div", {class: "row", style: "align-items:center"}, h("span", {class: "dot " + (recording ? "on" : L.on ? "warn" : "")}), h("b", {text: line, style: "flex:1;min-width:12rem;overflow-wrap:anywhere"}),
         L.set_up ? h("button", {class: "btn" + (L.on ? "" : " primary"), text: L.on ? "Switch off" : "Switch on",
@@ -700,9 +721,11 @@ function renderLive() {
       h("div", {class: "form", style: "margin-top:16px"},
         field("Clips a day at most", clips), field("Closer looks a day (one request to Claude each)", looks),
         h("label", {class: "check"}, now, `Post a big moment straight away (at most ${lim.now_per_day} a day)`),
-        h("label", {class: "check"}, chat, "Follow the stream's chat")),
+        h("label", {class: "check"}, chat, "Follow the stream's chat"),
+        h("label", {class: "check"}, fights, "Always look closely at a fight or an argument"),
+        h("label", {class: "check"}, told, "Every announcement is a clip")),
       h("div", {class: "row", style: "margin-top:12px"}, h("button", {class: "btn small", text: "Save", onclick: () =>
-        act("/api/live-settings", {clips_per_day: clips.value, looks_per_day: looks.value, post_now: now.checked, chat: chat.checked}, "Saved. The watch picks it up within seconds.")})),
+        act("/api/live-settings", {clips_per_day: clips.value, looks_per_day: looks.value, post_now: now.checked, chat: chat.checked, fights: fights.checked, announcements: told.checked}, "Saved. The watch picks it up within seconds.")})),
     ];
   });
   $("l-today-sub").textContent = T.date ? `Since midnight. A stretch must score ${L.bar} or more today to be looked at closely.` : "Nothing yet today.";
@@ -1002,6 +1025,13 @@ const CUT_WHY = {
   facebook: "Page reels stop at 90 seconds; anything longer goes up as a plain Page video.",
   instagram: "Reels of more than 3 minutes are not recommended to new viewers.",
 };
+function personRow(p) {
+  const box = (key, hint, value) => h("input", {type: "text", value: value || "", placeholder: hint, "data-k": key, "aria-label": hint});
+  const row = h("div", {class: "personrow"}, box("name", "Name", p.name), box("also", "Also called (commas)", (p.also || []).join(", ")),
+    box("instagram", "Instagram account", p.instagram), box("tiktok", "TikTok account", p.tiktok), box("facebook", "Facebook page", p.facebook), box("hashtag", "Hashtag (optional)", p.hashtag),
+    h("button", {class: "btn small danger", text: "✕", title: "Remove", onclick: () => row.remove()}));
+  return row;
+}
 function captureRow(path) {
   const row = h("div", {class: "searchrow", style: "grid-template-columns:1fr 40px"}, h("input", {type: "text", value: path, placeholder: "C:\\Users\\you\\Videos\\Captures"}),
     h("button", {class: "btn small danger", text: "✕", title: "Remove", onclick: () => row.remove()}));
@@ -1048,6 +1078,9 @@ function fillSettings() {
   $("s-m-note").textContent = s.monetize.listens ? "Graphic moments and other platforms' watermarks are found by Claude; music is heard by a small model on this computer."
     : "The model that hears music is not installed, so that check is skipped. Run the installer again to add it.";
   $("s-captures").innerHTML = ""; s.captures.forEach(x => $("s-captures").append(captureRow(x)));
+  $("s-people").innerHTML = ""; s.people.forEach(x => $("s-people").append(personRow(x)));
+  $("s-title-font").innerHTML = ""; [...s.title_fonts, ""].forEach(f => $("s-title-font").append(h("option", {value: f, text: f || "Plain, in a box", selected: f === s.title_font})));
+  $("s-title-always").checked = s.title_always;
   $("s-al-on").checked = s.alerts.enabled; $("s-al-server").value = s.alerts.server; $("s-al-topic").placeholder = s.alerts.has_topic ? "A topic is saved" : "clipper-7f3k9q2m…";
   $("s-al-events").innerHTML = ""; Object.entries(s.alerts.all).forEach(([k, v]) => $("s-al-events").append(h("label", {class: "check"}, h("input", {type: "checkbox", value: k, checked: s.alerts.events.includes(k)}), v)));
   $("s-learn").checked = s.learn; $("s-aud-on").checked = s.audience.enabled; $("s-aud-credit").checked = s.audience.credit_comment; $("s-earn").checked = s.progress.earnings;
@@ -1068,7 +1101,8 @@ function readSettings() {
     brand: {handle: $("s-handle").value.trim()},
     moments: {min_len: num("s-min"), max_len: num("s-max"), max_per_source: num("s-per"), whole_clip_min: num("s-min"), whole_clip_max: num("s-max")},
     filters: {no_facecam: $("s-facecam").checked, no_commentary: $("s-talk").checked, no_cutscenes: $("s-cut").checked},
-    render: {progress_bar: $("s-bar").checked},
+    render: {progress_bar: $("s-bar").checked, title_font: $("s-title-font").value, title_always: $("s-title-always").checked},
+    people: [...$("s-people").children].map(r => Object.fromEntries([...r.querySelectorAll("input")].map(i => [i.dataset.k, i.value.trim()]))).filter(x => x.name),
     schedule: {slots: $("s-slots").value.split(",").map(x => x.trim()).filter(Boolean), timezone: $("s-tz").value.trim()},
     edits: Object.fromEntries(Object.keys(NAMES).map(p => [p, Object.fromEntries([...$("s-edits").querySelectorAll(`[data-edit="${p}"]`)].map(i => [i.dataset.k, Number(i.value) || 0]))])),
     publish: {tiktok_post_mode: $("s-tiktok").value, tiktok_direct: $("s-tiktok-direct").value, tiktok_privacy_level: $("s-tiktok-audience").value,
@@ -1108,6 +1142,7 @@ $("btn-save-settings").addEventListener("click", async () => {
 });
 $("btn-add-search").addEventListener("click", () => $("searches").append(searchRow({query: "", section: "moments"})));
 $("btn-add-capture").addEventListener("click", () => $("s-captures").append(captureRow("")));
+$("btn-add-person").addEventListener("click", () => $("s-people").append(personRow({})));
 $("btn-add-cost").addEventListener("click", () => $("s-costs").append(costRow({})));
 $("btn-add-channel").addEventListener("click", async () => { const name = prompt("A name for the new channel:", ""); if (name && name.trim() && await act("/api/channel-create", {name}, "Channel made. Connect its accounts under Accounts.")) { settingsLoaded = false; aiLoaded = false; cards.forEach(x => x.el.remove()); cards.clear(); refresh(); } });
 $("btn-backup").addEventListener("click", async () => { const r = await act("/api/backup", {}); if (r) toast(r.name ? "Backed up: " + r.name : "There is nothing to back up yet."); });

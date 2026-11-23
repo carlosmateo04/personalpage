@@ -428,7 +428,19 @@ not_on_why = "the production's permission does not cover YouTube"
 no_facecam = false
 no_commentary = false
 no_cutscenes = false
+
+[[people]]
+name = "Monchy Cadena"
+also = ["Monchy"]
+tiktok = "monchy.tt"
+instagram = "monchy.ig"
+
+[[people]]
+name = "Rony Alca"
+also = ["Ronny"]
+instagram = "ronyalca"
 ''', encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace("[render]\n", '[render]\ntitle_font = "Bangers"\ntitle_always = true\n'), encoding="utf-8")
     cfg = config.load(str(path))
     for name, app_id, secret, fake in (("youtube", "client-123", "GOCSPX-secret", FakeGoogle), ("tiktok", "aw123", "tt-secret", FakeTikTok)):
         conn = connectors.get(name, cfg)
@@ -442,7 +454,7 @@ no_cutscenes = false
     settings.set_secret(world.data, "anthropic_api_key", GOOD_KEY)
 
     pelea = verdict("Se arma la discusión por la comida", "moments", "¡Se armó el lío!", ["la casa de alofoke 3 pelea", "la casa de alofoke 3 cocina"], 88,
-                    say="Fíjate en quién empieza la discusión: eso pesa en la nominación.")
+                    say="Fíjate en quién empieza la discusión: eso pesa en la nominación.", people=["Monchy", "Ronny", "Alguien Más"])
     FakeClaude.replies += [dict(SCOUT), pelea, {**pelea, "keep": False, "reason": "A holding screen fills the clip.", "score": 0}]
     assert cli.main(["--config", str(path), "run"]) == 0
     out = capsys.readouterr().out
@@ -461,3 +473,11 @@ no_cutscenes = false
     assert made["money"]["youtube"] == [{"rule": "terms", "level": "fail", "text": "the production's permission does not cover YouTube"}]
     events = (world.data / "work" / "captions" / f"{made['id']}.ass").read_text(encoding="utf-8").split("[Events]")[1]
     assert "¡SE ARMÓ EL LÍO!" in events  # the Spanish headline is on the clip, accents and all
+    # The title is on the video from the first frame to the last, in the display font.
+    title = next(line for line in events.splitlines() if ",Title,," in line)
+    assert title.startswith("Dialogue: 2,0:00:00.00,0:01:") and "Style: Title,Bangers," in (world.data / "work" / "captions" / f"{made['id']}.ass").read_text(encoding="utf-8")
+    # Who is in it: named by the editor from the list, mentioned on each platform by their account there, and tagged.
+    assert made["people"] == ["Monchy Cadena", "Rony Alca"]
+    assert "@monchy.tt" in made["meta"]["tiktok"]["title"] and "@ronyalca" not in made["meta"]["tiktok"]["title"]
+    assert "@monchy.ig @ronyalca" in made["meta"]["instagram"]["title"] and "#monchycadena #ronyalca" in made["meta"]["instagram"]["title"]
+    assert "Each announcement is a clip of its own" in scout_told and "The participants this season." in FakeClaude.seen[0]["body"]["messages"][0]["content"][-1]["text"]

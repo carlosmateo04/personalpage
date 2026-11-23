@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import claude, learn, media, metadata, moments, sections
+from . import claude, learn, media, metadata, moments, people, sections
 from .config import Config
 from .transcribe import Word
 
@@ -62,9 +62,20 @@ For each moment:
 Moments must not overlap. Fewer is fine, and none is fine when nothing in the recording earns a clip. Describe only what the frames show or what is said: a wrong title is worse than a plain one."""
 
 
+# What a show's channel never lets pass. Said to the scout after its general instructions.
+MUST = """
+
+Two kinds of moment are always picked when the recording has them, ahead of everything else and even when the rest of the recording is dull:
+- a fight or an argument: raised voices between housemates, insults, someone squaring up to someone, someone being held back, an accusation thrown and answered. Start where it flares up and keep the part where it peaks. File it under the section for arguments.
+- an announcement: the production, the host or a voice over the house speaking to the housemates or the audience (a result, a nomination, an elimination, a winner, a new arrival, a rule, a punishment, a prize, a task), or a housemate announcing something to the whole house. Each announcement is a clip of its own: start with the words that open it and end with the first reaction to it. Do not fold two announcements into one clip, and do not leave one out because another clip is stronger.
+If the limit on the number of moments forces a choice, these come before any other moment."""
+
+
 def system(cfg: Config) -> str:
     """The scout's instructions for what this channel clips, in the language it posts in."""
-    return (SHOW if cfg.brand.kind == "show" else SYSTEM) + claude.language_note(cfg, "title and hook", "why and problem")
+    if cfg.brand.kind != "show":
+        return SYSTEM + claude.language_note(cfg, "title and hook", "why and problem")
+    return SHOW + MUST + claude.language_note(cfg, "title and hook", "why and problem")
 
 
 def schema(cfg: Config) -> dict:
@@ -128,6 +139,7 @@ def brief(cfg: Config, title: str, creator: str, duration: float, step: float, w
         f"Where the sound stands out (time, strength): {loud}\n"
         f"What the loudness detector would clip: {picks}\n\n"
         + (f"{signals}\n\n" if signals else "")
+        + (f"{who}\n\n" if (who := people.brief(cfg)) else "")
         + f"Sections:\n{sections.guide(cfg)}\n\n"
         f"What the channel wants: {cfg.ai.direction or 'no particular direction'}\n\n"
         + (f"{learned}\n\n" if (learned := learn.brief(cfg)) else "")

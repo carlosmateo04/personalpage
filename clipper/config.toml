@@ -9,14 +9,14 @@
 #      nominations and evictions) and cut each to about a minute and a half.
 #   3. Make each a vertical clip in Spanish: what is said as karaoke captions, a
 #      headline, a section badge and a credit to the show.
-#   4. Post them to TikTok, Instagram and Facebook four times a day. Not to
+#   4. Post them to TikTok, Instagram and Facebook through the day. Not to
 #      YouTube: see [rights].
 
 [brand]
 name = "Clips de La Casa de Alofoke"
 game = "La Casa de Alofoke 3"    # what is clipped: the name people search for
 kind = "show"                    # show: a programme with people on camera | gameplay: game footage with nobody on camera
-language = "es"                  # the language of titles, headlines, tags and on-screen notes
+language = "es-DO"               # titles, headlines, captions, tags and on-screen notes are written in Dominican Spanish
 about = "a Dominican reality show by Alofoke Media Group, broadcast live around the clock on YouTube from 23 November 2026 to 2 January 2027: housemates live together and are voted on by viewers"
 handle = ""                      # your own handle, shown next to the credit, e.g. "@tucanal"
 
@@ -69,12 +69,72 @@ hashtags = ["#eliminacion", "#nominados"]
 keyword = "Gala"
 
 [[sections]]
+name = "anuncios"                # every announcement is a clip: by the production, the host, or a housemate to the house
+label = "ANUNCIO"
+color = "#FF9F0A"
+cues = ["atención", "atencion", "anuncio", "comunicado", "última hora", "ultima hora", "la producción", "la produccion", "informamos", "habitantes"]
+hashtags = ["#anuncio", "#ultimahora"]
+keyword = "Anuncio"
+
+[[sections]]
 name = "moments"                 # the catch-all
 label = "MOMENTO"
 color = "#7CFF4F"
 cues = []
 hashtags = ["#momentos", "#viral"]
 keyword = "Momentos"
+
+# ---------------------------------------------------------------------------
+# The participants. Their names are given to Claude, which says who is in each
+# clip from names said in it or written on screen; the caption then mentions
+# their accounts and carries their hashtags. Kept up to date in the app
+# (Settings, Participants), which is where the accounts go: none is filled in
+# here, because a wrong account in a caption is worse than none.
+#
+# The names below are the ones press reports gave as announced before the
+# premiere (tosesabe.com on 31 October 2026, mundoalofoke.com in November). The
+# reports do not agree with each other and the production spoke of up to 18
+# participants, so check the list against the show and correct it in the app.
+# ---------------------------------------------------------------------------
+[[people]]
+name = "Monchy Cadena"
+also = ["Monchy"]
+
+[[people]]
+name = "Rony Alca"
+also = ["Ronny Alca", "Rony", "Ronny"]
+
+[[people]]
+name = "Germán Gualey"
+also = ["German Gualey", "Gualey"]
+
+[[people]]
+name = "Manuel Connect"
+also = ["Manuel Conet", "Manuel Conect"]
+
+[[people]]
+name = "Las Mellas"
+also = ["Mellas"]
+
+[[people]]
+name = "Edward Cruz"
+also = []
+
+[[people]]
+name = "Nesi PR"
+also = ["Nesi"]
+
+[[people]]
+name = "Víctor Baujour"
+also = ["Victor Baujour", "Víctor Manuel Baujour", "Baujour"]
+
+[[people]]
+name = "Londy"
+also = []
+
+[[people]]
+name = "Alondra Carvajal"
+also = ["Alondra"]
 
 # ---------------------------------------------------------------------------
 # The live watch. The show is on air around the clock for six weeks and never
@@ -111,6 +171,19 @@ post_now_score = 85
 now_per_day = 4
 now_gap_minutes = 45
 chat = true
+# A fight, an argument and an announcement are never let pass: a stretch with their signs is looked at closely
+# whatever its score and the day's limits, and Claude is told each of them must be a clip.
+fights = true
+fight_words = ["pelea", "peleando", "se van a las manos", "a las manos", "falta de respeto", "me faltó el respeto", "no me grites", "no me toques",
+               "suéltame", "sueltame", "cállate", "callate", "respétame", "respetame", "qué te pasa a ti", "tú a mí no", "sepárenlos", "separenlos",
+               "aguántenlo", "aguantenlo", "me tienes harto", "me tienes harta", "hipócrita", "mentirosa", "mentiroso", "atrevido", "atrevida"]
+announcements = true
+announce_words = ["atención habitantes", "atencion habitantes", "atención participantes", "atencion participantes", "comunicado", "última hora", "ultima hora",
+                  "la producción informa", "la produccion informa", "la producción ha decidido", "la produccion ha decidido", "queda eliminado", "queda eliminada",
+                  "queda expulsado", "queda expulsada", "queda nominado", "queda nominada", "quedan nominados", "el ganador es", "la ganadora es",
+                  "el eliminado es", "la eliminada es", "abandona la casa", "debe abandonar la casa", "nuevo participante", "nueva participante",
+                  "entra a la casa", "el líder de la semana", "el lider de la semana", "gana la inmunidad", "tiene inmunidad", "queda sancionado", "queda sancionada",
+                  "tenemos un anuncio", "tengo un anuncio", "quiero anunciar", "vamos a anunciar"]
 # Words that mark an announcement or a result, besides the sections' cues.
 cue_words = ["atención", "atencion", "anuncio", "anunciar", "comunicado", "última hora", "ultima hora", "sorpresa", "noticia", "decisión", "decision",
              "el ganador", "la ganadora", "ganaste", "queda eliminado", "queda eliminada", "abandona la casa", "sale de la casa", "entra a la casa",
@@ -260,6 +333,8 @@ max_words = 3
 [render]
 layout = "blur"                  # blur: full picture over a blurred background; crop: fill the screen; stack: facecam above gameplay
 zoom = 1.5
+title_font = "Bangers"           # the title on the video: Bangers, Anton or Luckiest Guy (in assets/fonts); "" = the captions' font in a box
+title_always = true              # the title stays on for the whole clip
 # facecam = [0.02, 0.65, 0.22, 0.30]   # stack layout only: x, y, width, height as shares of the frame
 
 [campaign]

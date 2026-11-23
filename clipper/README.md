@@ -29,12 +29,17 @@ it as a business: `ACCOUNTS.md`.
    confession, a flirt, a joke that lands, a challenge, a nomination. Without
    Claude a loudness-based finder does it.
 4. **Sort.** Every clip is filed under a section: drama, romance, risas, retos,
-   gala or momentos. It gets that section's badge and hashtags.
+   gala, anuncios or momentos. It gets that section's badge and hashtags.
+   A fight, an argument and an announcement are never let pass: each is a clip.
 5. **Edit.** Claude checks each clip, moves the cut to where the exchange
    starts, and writes the title, headline, search tags and on-screen notes in
-   Spanish. It names a person only when the name is said or shown.
-6. **Credit.** The show is named on the clip and in every caption.
-7. **Post.** At seven posting times a day on TikTok, Instagram and Facebook;
+   Dominican Spanish. The title stays on the video for the whole clip, in a
+   display font.
+6. **Name.** Claude is given the list of participants and says who is in each
+   clip, going by names said in it or written on screen. The caption mentions
+   their accounts on each platform and carries their hashtags.
+7. **Credit.** The show is named on the clip and in every caption.
+8. **Post.** At seven posting times a day on TikTok, Instagram and Facebook;
    a big moment goes out straight away.
 
 ## On what terms the footage is used
@@ -82,8 +87,9 @@ arrives, for as long as it is switched on and the computer is on:
      show's votes are Super Chats);
    - cue words in what is said: the sections' cues and `live.cue_words`
      ("atención", "el ganador", "queda eliminado", "inmunidad", ...).
-   A stretch in which nothing stands out is let go without being transcribed,
-   which is most of the night.
+   What is said is written down for every stretch, because an announcement
+   can be made in a calm voice to a quiet house; a stretch with nobody
+   speaking costs next to nothing.
 3. **Pick.** A stretch at or above the day's bar goes through the same steps
    as any video. The bar is never under `floor` (25) and never over `sure`
    (60); in between it sits where about `looks_per_day` (48) stretches a day
@@ -93,6 +99,16 @@ arrives, for as long as it is switched on and the computer is on:
    any clip. `clips_per_day` (10) caps a day's clips, except for a stretch at
    or above `sure`. A moment already clipped from the overlap is not clipped
    again.
+   **Fights, arguments and announcements are never let pass.** A stretch
+   with their signs is looked at closely whatever its score, the day's bar
+   and the day's limits (up to twice `looks_per_day`), and may give one clip
+   more than usual. The signs: ten seconds of shouting, or the words people
+   use in a fight (`fight_words`: "falta de respeto", "cállate", "a las
+   manos"), or the words that open or make an announcement (`announce_words`:
+   "atención habitantes", "queda eliminado", "el ganador es"). Claude's
+   instructions say the same: a fight or an argument is always picked, and
+   each announcement is a clip of its own, from the words that open it to the
+   first reaction. Announcements have a section of their own (ANUNCIO).
 4. **Post.** A clip takes the next posting time. One that Claude's editor
    scores at `post_now_score` (85) or more is sent straight away instead: at
    most `now_per_day` (4) a day and `now_gap_minutes` (45) apart. With "Post
@@ -108,6 +124,50 @@ at making clips. While the watch is on, a run leaves live streams to it.
 What it costs: one request to Claude per stretch looked at closely and one per
 clip made, so at most about 60 a day with the shipped limits. Listening to a
 twelve-minute stretch took about 80 seconds on four processor cores.
+
+## The participants, and what a clip says about them
+
+`[[people]]` in `config.toml`, kept up to date in the app (Settings,
+Participants); `clipper/people.py`. Each participant has a name, the other
+names they go by, their Instagram, TikTok and Facebook accounts, and
+optionally a hashtag of their own.
+
+- **Names.** Claude is given the list with every recording and every clip, so
+  a name the speech model mangles is written the way the person writes it.
+  For each clip the editor says which participants take part. It goes by what
+  the clip tells it (a name said to or about someone, a name on screen), never
+  by how someone looks or sounds, and leaves the list empty when it cannot
+  tell. Anyone named in the title counts too. Without Claude, the people of a
+  clip are those whose names are said in it.
+- **Accounts.** The caption mentions the people in the clip, on each platform
+  by their account there: "@monchy.tt" on TikTok, "@monchy.ig" on Instagram.
+  An account that is not filled in is not mentioned. At most three people are
+  mentioned in one caption.
+- **Hashtags.** The section's first tag, the show's tag, then the hashtags of
+  up to two people in the clip, then the rest, within each platform's limit
+  (five on Instagram and Facebook).
+- **By hand.** The clip card shows who is in the clip; ticking someone else
+  writes the captions again.
+
+What ships: the names press reports gave as announced before the premiere,
+with no accounts. The reports did not agree with each other and the production
+spoke of up to 18 participants, so the list has to be checked against the
+show, and the accounts typed in, in the app.
+
+A show's caption reads: title, the show and the section's search word, a
+sentence on what happens, the mentions, the credit, the hashtags. All of it
+that is written per clip is in Dominican Spanish (`language = "es-DO"`):
+Claude is told to write as Dominicans write on social media, with everyday
+Dominican words where they come naturally, never forced, no vulgar words.
+
+## The title on the video
+
+`[render] title_font` and `title_always`. The headline Claude writes for a
+clip is drawn on the video in a display font, white with a heavy black edge,
+from the first frame to the last. Three fonts ship in `assets/fonts` with
+their licences: Bangers (the default), Anton and Luckiest Guy; the choice is
+under Settings. On-screen notes go under the title. With `title_font = ""`
+the headline is drawn as before, in the captions' font in a white box.
 
 ## Clipping something else
 
@@ -496,6 +556,12 @@ by hand. A second test does it hands-off with one command, with TikTok set to
 post publicly with the caption. The video site, the Claude API, Google, TikTok and Meta are local
 stand-ins; everything else is the real code path.
 
+`tests/test_people.py` covers the participants: names recognised however they
+are written, accounts typed in the app tidied, captions mentioning each
+platform's accounts within its hashtag limit, Claude asked who is in a clip,
+the clip card correcting it, the title in its display font for the whole
+clip, and Dominican Spanish.
+
 `tests/test_live.py` covers the live watch: its parts on their own, then the
 whole of it on a stream that really is live. ffmpeg pushes footage into an HLS
 playlist in real time over HTTP, a script writes a chat file as the downloader
@@ -531,6 +597,15 @@ the real services, as of this writing:
   show's own sound, with music and many voices. The thresholds (`floor`,
   `sure`, how sure the model must be) are first settings: the Live tab shows
   every stretch's score and what it came from, which is what to tune them by.
+- **Fights and announcements:** the signs are words and shouting, so a fight
+  with none of the listed words and little shouting, or an announcement worded
+  in a way the list does not have, reaches Claude only if the stretch scores
+  over the day's bar. The lists (`fight_words`, `announce_words`) are a first
+  version written without having heard the show.
+- **The participants:** the shipped names come from press reports that did
+  not agree; no account was verified, so none ships. Claude names people from
+  names said or shown, which a live reality show does not always give: a clip
+  where nobody is named mentions nobody until someone ticks them on its card.
 - **The rules for being paid:** read from the platforms' pages through web
   search and press reports, because those pages could not be opened from the
   machine this was built on; YouTube's seconds for graphic violence come from

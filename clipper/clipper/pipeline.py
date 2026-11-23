@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
 from datetime import datetime, timezone
@@ -20,7 +21,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from . import (captions, claude, gates, intake, media, metadata, moments, outbox, presenter, publish, render, report, review, schedule,
-               learn, monetize, rights, scout, sections, transcribe, variants)
+               learn, monetize, people, rights, scout, sections, transcribe, variants)
 from .config import Config
 from .state import Ledger, now_iso
 from .transcribe import Word
@@ -409,6 +410,7 @@ def execute(cfg: Config, ledger: Ledger, plan_path: Path | None = None, now: dat
             video = render_clip(cfg, clip, run_dir)
             render_versions(cfg, clip, run_dir, rec, log)
             rec["file"], rec["meta"] = str(video), clip["meta"]
+            rec["people"] = clip["meta"].get("people", [])
             # The editor may have moved the cut; the ledger keeps what was actually made.
             rec.update(start=clip["start"], end=clip["end"], text=gates.normalise(clip.get("text", "")), cover=clip.get("cover"))
             if clip.get("scout"):
@@ -511,10 +513,24 @@ def update_clip(cfg: Config, ledger: Ledger, clip_id: str, fields: dict) -> dict
         # The YouTube title keeps the game's name and the section's search keyword after an edit.
         section = cfg.section(rec.get("section") or meta.get("section", ""))
         meta.setdefault("youtube", {})["title"] = title if "#shorts" in title.lower() else metadata.youtube_title(cfg, title, section)
+    if "people" in fields:
+        # Who is in the clip, ticked in the app: the captions are written again with their accounts and hashtags.
+        names = people.match(cfg, fields["people"] if isinstance(fields["people"], list) else [])
+        section = cfg.section(rec.get("section") or meta.get("section", ""))
+        fresh = metadata.compose(cfg, rec["id"], rec.get("creator", ""), section, meta.get("title") or rec.get("title", ""), meta.get("hook", ""),
+                                 rec.get("origin", ""), summary=meta.get("summary", ""), tags=(meta.get("youtube") or {}).get("tags"), names=names)
+        for key in ("people", "tiktok", "instagram", "facebook", "youtube"):
+            meta[key] = fresh[key]
+        rec["people"] = names
     if "caption" in fields:
         caption = str(fields["caption"]).strip()[:2200]
-        for platform in ("tiktok", "instagram", "facebook"):
-            meta.setdefault(platform, {})["title"] = caption
+        if caption != str(meta.get("tiktok", {}).get("title", "")).strip():  # the card shows TikTok's caption; untouched, nothing changes
+            names = rec.get("people") or meta.get("people") or []
+            shown = people.mentions(cfg, names, "tiktok")
+            for platform in ("tiktok", "instagram", "facebook"):
+                own = people.mentions(cfg, names, platform)  # each platform mentions the people by their account there
+                text = caption.replace(shown, own) if shown and platform != "tiktok" else caption
+                meta.setdefault(platform, {})["title"] = re.sub(r"\s{2,}", " ", text).strip()
     if "description" in fields:
         meta.setdefault("youtube", {})["description"] = str(fields["description"]).strip()[:5000]
     if "tiktok" in fields:  # how this clip is posted on TikTok: audience, comments, duet, stitch, disclosure

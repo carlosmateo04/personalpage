@@ -262,7 +262,12 @@ def remove_account(cfg: Config, ident: str) -> None:
             settings.update(cfg.data_root, {"ai": {"account": "", "provider": "anthropic", "login_profile": "", "aws_profile": ""}})
 
 
-LANGUAGES = {"es": "Spanish", "en": "English", "pt": "Portuguese", "fr": "French"}
+LANGUAGES = {"es": "Spanish", "en": "English", "pt": "Portuguese", "fr": "French", "es-DO": "Dominican Spanish"}
+# What a variety asks for beyond its name.
+VARIETIES = {"es-DO": " This audience is Dominican: write the way Dominicans write on social media, with the everyday Dominican words for what "
+                      "happens where they come naturally (a row is \"un lío\" or \"un bulto\", gossip is \"chisme\", something great is \"jevi\"), "
+                      "never forced and never more than a word or two in a title. Standard spelling, no vulgar words, nothing a Dominican "
+                      "reader would find put on."}
 
 
 def language_note(cfg: Config, public: str, private: str) -> str:
@@ -271,7 +276,8 @@ def language_note(cfg: Config, public: str, private: str) -> str:
         return ""
     name = LANGUAGES.get(cfg.brand.language, cfg.brand.language)
     return (f"\n\nLanguage: write {public} in {name}, the everyday {name} this audience writes and searches in, spelt correctly "
-            f"(accents, and \u00bf \u00a1 where {name} uses them). Write {private} in English: only the channel's owner reads those.")
+            f"(accents, and \u00bf \u00a1 where {name} uses them).{VARIETIES.get(cfg.brand.language, '')} "
+            f"Write {private} in English: only the channel's owner reads those.")
 
 
 # --- asking ---------------------------------------------------------------------

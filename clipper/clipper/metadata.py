@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 
+from . import people
 from .captions import mask_profanity
 from .config import Config, Section
 from .moments import Candidate, sentences
@@ -80,14 +81,26 @@ def best_quote(cfg: Config, cand: Candidate, section: Section | None = None, lim
     return tidy(_FILLER.sub("", best), limit)
 
 
-def hashtags(cfg: Config, clip_id: str, count: int, section: Section | None = None) -> list[str]:
+def hashtags(cfg: Config, clip_id: str, count: int, section: Section | None = None, names: list[str] | None = None) -> list[str]:
     """Campaign-required tags, then the section's, then the game's main tag, then a rotating pick from the SEO list.
 
-    The first tag in `seo.hashtags` is the one people search by (#gta6), so it is on every clip.
+    The first tag in `seo.hashtags` is the one people search by (#gta6), so it is on every clip. A clip with
+    people in it (`names`) carries their hashtags too: they come right after the section's first tag and the
+    main tag, ahead of the section's second tag, so they are not what a platform's limit cuts off.
     """
-    fixed = [h if h.startswith("#") else f"#{h}" for h in
-             [*cfg.campaign.required_hashtags, *(section.hashtags if section else []), *cfg.seo.hashtags[:1]]]
-    fixed = list(dict.fromkeys(fixed))
+    tag = lambda h: h if h.startswith("#") else f"#{h}"  # noqa: E731
+    who = [people.hashtag(p) for p in people.of(cfg, names)][:2]
+    if who:
+        mine = [tag(h) for h in (section.hashtags if section else [])]
+        fixed = [*map(tag, cfg.campaign.required_hashtags), *mine[:1], *map(tag, cfg.seo.hashtags[:1]), *who, *mine[1:]]
+    else:
+        fixed = [tag(h) for h in [*cfg.campaign.required_hashtags, *(section.hashtags if section else []), *cfg.seo.hashtags[:1]]]
+    fixed = list(dict.fromkeys(h for h in fixed if len(h) > 1))
+    if who:
+        need = len(cfg.campaign.required_hashtags) + 2 + len(who)  # what must stay: the campaign's, the section, the show, the people
+        pool = [h for h in cfg.seo.hashtags if h.lower() not in {f.lower() for f in fixed}]
+        pool.sort(key=lambda h: hashlib.sha1((clip_id + h).encode()).hexdigest())
+        return (fixed + pool)[: max(count, min(need, len(fixed)))]
     pool = [h for h in cfg.seo.hashtags if h.lower() not in {f.lower() for f in fixed}]
     pool.sort(key=lambda h: hashlib.sha1((clip_id + h).encode()).hexdigest())
     return (fixed + pool)[: max(count, len(fixed))]
@@ -119,7 +132,8 @@ def build(cfg: Config, cand: Candidate, clip_id: str, creator: str, section: Sec
         title = f"{quote} ({game})"
     else:
         title = quote
-    return compose(cfg, clip_id, creator, section, title, _shorten(quote, 64), origin)  # the headline wraps onto three lines
+    # Without Claude, the people in a clip are the ones whose names are said in it.
+    return compose(cfg, clip_id, creator, section, title, _shorten(quote, 64), origin, names=people.find(cfg, cand.text))  # the headline wraps onto three lines
 
 
 def named(cfg: Config, title: str, section: Section) -> str:
@@ -143,7 +157,7 @@ def search_tags(cfg: Config, tags: list[str] | None) -> list[str]:
 
 
 def compose(cfg: Config, clip_id: str, creator: str, section: Section, title: str, hook: str, origin: str = "",
-            summary: str = "", tags: list[str] | None = None) -> dict:
+            summary: str = "", tags: list[str] | None = None, names: list[str] | None = None) -> dict:
     """The captions for every platform, built around a title that has already been decided.
 
     `build` decides the title by rule; the automatic review calls this with the
@@ -156,11 +170,15 @@ def compose(cfg: Config, clip_id: str, creator: str, section: Section, title: st
     credit = cfg.campaign.credit or (cfg.rights.credit_format.format(creator=creator) if creator else "")
     full = named(cfg, title, section)
 
-    def caption(n_tags: int) -> str:
-        parts = [tag, full]
+    names = [p.name for p in people.of(cfg, names)]  # the participants in the clip, as the list writes them
+
+    def caption(n_tags: int, platform: str) -> str:
+        # The title, the accounts of the people in the clip on this platform, the credit, the hashtags.
+        said = summary.strip() if cfg.brand.kind == "show" else ""  # a sentence on what happens: what people search for is in it
+        parts = [tag, f"{full}." if said and full[-1:] not in ".!?" else full, said, people.mentions(cfg, names, platform)]
         if credit:
             parts.append(f"• {credit}")
-        parts.append(" ".join(hashtags(cfg, clip_id, n_tags, section)))
+        parts.append(" ".join(hashtags(cfg, clip_id, n_tags, section, names)))
         return " ".join(p for p in parts if p)
 
     yt_lines = []
@@ -170,13 +188,15 @@ def compose(cfg: Config, clip_id: str, creator: str, section: Section, title: st
     yt_lines.append(full)
     if summary:
         yt_lines.append(summary)
+    if names:
+        yt_lines.append(", ".join(names))
     if credit:
         yt_lines.append(f"{credit}. Original: {origin}" if origin.startswith("http") else credit)
     if cfg.seo.fan_channel_note:
         yt_lines.append(cfg.seo.fan_channel_note)
-    yt_lines.append(" ".join(hashtags(cfg, clip_id, 4, section)))
+    yt_lines.append(" ".join(hashtags(cfg, clip_id, 4, section, names)))
     yt_tags: list[str] = []
-    for t in [*search_tags(cfg, tags), *cfg.seo.youtube_tags, *([creator.lower()] if creator else [])]:
+    for t in [*search_tags(cfg, tags), *(n.lower() for n in names), *cfg.seo.youtube_tags, *([creator.lower()] if creator else [])]:
         if t not in yt_tags and tags_length([*yt_tags, t]) <= YOUTUBE_TAGS_LIMIT:
             yt_tags.append(t)
     return {
@@ -189,9 +209,10 @@ def compose(cfg: Config, clip_id: str, creator: str, section: Section, title: st
         "badge_color": section.color,
         "credit": credit,
         "playlist": section.youtube_playlist_id,
-        "tiktok": {"title": caption(5)},
-        "instagram": {"title": caption(5)},  # Instagram takes five hashtags at most since December 2025
-        "facebook": {"title": caption(4)},
+        "people": names,
+        "tiktok": {"title": caption(5, "tiktok")},
+        "instagram": {"title": caption(5, "instagram")},  # Instagram takes five hashtags at most since December 2025
+        "facebook": {"title": caption(5 if names else 4, "facebook")},
         "youtube": {
             "title": youtube_title(cfg, title, section),
             "description": "\n\n".join(yt_lines),

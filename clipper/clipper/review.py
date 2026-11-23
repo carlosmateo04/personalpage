@@ -22,7 +22,7 @@ import re
 from pathlib import Path
 from typing import Callable
 
-from . import claude, learn, media, metadata, moments, monetize, sections, variants
+from . import claude, learn, media, metadata, moments, monetize, people, sections, variants
 from .captions import mask_profanity
 from .claude import ClaudeError
 from .config import Config
@@ -91,10 +91,22 @@ For a clip you do not keep, leave the other text fields empty and give a score o
 Describe only what the frames and the words show: a wrong title is worse than a plain one."""
 
 
+# Said to the editor when the channel has a list of the people in the footage.
+PEOPLE = """
+
+People in the clip: the participants are listed with the clip. In `people`, give the ones who take part in this clip, by their names exactly as listed. Go only by what the clip itself tells you: a name said to someone or about someone as they are seen or heard, a name written on screen, a housemate answering to a name. Never go by how someone looks or sounds. Leave out anyone you are not sure of; an empty list is right when the clip does not tell you. Where you know who they are, say so in the title ("Monchy y Rony se van a las manos" rather than "two housemates argue"), spelling names as listed."""
+
+# Said to the editor of a show's channel: what is never dropped as dull.
+KEPT = """
+
+A fight, an argument and an announcement are what this channel exists for. Keep such a clip unless one of the reasons above applies; "only an argument" or "only an announcement" is never a reason to drop it. For an announcement, the cut opens on the words that open it."""
+
+
 def system(cfg: Config) -> str:
     """The editor's instructions for what this channel clips, in the language it posts in."""
-    return (SHOW if cfg.brand.kind == "show" else SYSTEM) + claude.language_note(
-        cfg, "title, hook, summary, tags, the text of callouts, and say", "reason, marks, unsuitable and the notes in graphic")
+    show = cfg.brand.kind == "show"
+    return ((SHOW + KEPT if show else SYSTEM) + (PEOPLE if people.roster(cfg) else "") + claude.language_note(
+        cfg, "title, hook, summary, tags, the text of callouts, and say", "reason, marks, unsuitable and the notes in graphic"))
 
 
 CALLOUT_CHARS = 32
@@ -102,6 +114,14 @@ CALLOUT_SECONDS = 2.8
 
 
 def schema(cfg: Config) -> dict:
+    found = _schema(cfg)
+    if people.roster(cfg):  # who takes part in the clip, from the channel's list
+        found["properties"]["people"] = {"type": "array", "items": {"type": "string"}}
+        found["required"].append("people")
+    return found
+
+
+def _schema(cfg: Config) -> dict:
     return {
         "type": "object",
         "properties": {
@@ -184,6 +204,9 @@ def brief(cfg: Config, clip: dict, instruction: str = "") -> str:
     learned = learn.brief(cfg)
     if learned:
         text += f"\n\n{learned}"
+    who = people.brief(cfg)
+    if who:
+        text += f"\n\n{who}"
     scouted = clip.get("scout") or {}
     if scouted.get("why"):
         text += f"\n\nWhy this stretch was picked: {scouted['why']}"
@@ -316,9 +339,12 @@ def edit(cfg: Config, clip: dict, verdict: dict) -> str:
     title = metadata.tidy(str(verdict.get("title", "")), 60) or clip["meta"]["title"]
     hook = metadata.tidy(str(verdict.get("hook", "")), 48) or title[:48]
     clip["section"] = section.name
+    # Who is in it: the ones Claude names from the list, and anyone on the list whom the title itself names.
+    names = list(dict.fromkeys([*people.match(cfg, verdict.get("people")), *people.find(cfg, title)]))
+    clip["people"] = names
     clip["meta"] = metadata.compose(cfg, clip["id"], clip.get("creator", ""), section, title, hook, clip.get("origin", ""),
                                     summary=str(verdict.get("summary", "")).strip()[:300],
-                                    tags=verdict.get("tags") if isinstance(verdict.get("tags"), list) else None)
+                                    tags=verdict.get("tags") if isinstance(verdict.get("tags"), list) else None, names=names)
     clip["review"]["summary"] = clip["meta"].get("summary", "")
     clip["review"]["say"] = mask_profanity(re.sub(r"\s+", " ", str(verdict.get("say", ""))).strip())[:600]
     extras = []
@@ -328,6 +354,8 @@ def edit(cfg: Config, clip: dict, verdict: dict) -> str:
         extras.append("opening kept clear of a graphic moment")
     if clip["callouts"]:
         extras.append(f"{len(clip['callouts'])} on-screen note(s)")
+    if names:
+        extras.append("with " + ", ".join(names))
     return f"kept [{section.name}, {score}/100]: {title}" + (f" ({', '.join(extras)})" if extras else "")
 
 

@@ -11,7 +11,8 @@ four things, without a break, for as long as it is switched on:
            listened to on this computer: laughter, shouting, cheering and crying (a sound-recognition
            model), how loud it gets against the hours before, how fast the chat moves against its usual
            pace and how many Super Chats came in, and the sections' cue words in what is said. That gives
-           it a score from 0 to 100. A stretch in which nothing stands out is not even transcribed.
+           it a score from 0 to 100. Signs of a fight, an argument or an announcement (shouting, the words
+           people use in a fight, the words that open an announcement) put a stretch through whatever its score.
   clip     a stretch that stands out goes through the same steps as any video: Claude is shown its frames
            and what is said, told what was heard and where, and picks the moments; each is checked,
            edited, rendered for every platform and queued. How many stretches go that far in a day, and
@@ -43,7 +44,7 @@ from typing import Callable
 import numpy as np
 import soundfile as sf
 
-from . import alerts, intake, media, moments, monetize, pipeline, review, sections, transcribe, upkeep
+from . import alerts, intake, media, moments, monetize, people, pipeline, review, sections, transcribe, upkeep
 from . import config as configs
 from .config import Config, Source
 from .state import Lock, _retry, now_iso
@@ -276,6 +277,48 @@ def cue_hits(cfg: Config, text: str) -> dict[str, int]:
     return hits
 
 
+def said_at(words: list, phrases: list[str]) -> list[tuple[float, str]]:
+    """Where in a recording any of the phrases is said: (seconds, the phrase), in order. Accents and capitals do not matter."""
+    tokens = [(people.squash(w.w), w.s) for w in words]
+    tokens = [(t, s) for t, s in tokens if t]
+    flat = [t for t, _ in tokens]
+    found: list[tuple[float, str]] = []
+    for phrase in dict.fromkeys(p for p in phrases if p.strip()):
+        want = people.squash(phrase).split()
+        if not want:
+            continue
+        for i in range(len(flat) - len(want) + 1):
+            if flat[i:i + len(want)] == want:
+                found.append((tokens[i][1], phrase))
+    return sorted(found)
+
+
+FIGHT_SHOUTING = 10  # seconds of shouting that by themselves count as the sign of a fight
+
+
+def must_look(cfg: Config, words: list, parts: dict) -> tuple[list[str], list[str]]:
+    """Whether a stretch has the signs of what the channel never lets pass, and those signs in words for Claude.
+
+    A fight or an argument shows as shouting, or as the words people use in one. An announcement shows as the
+    words that open or make one. Either way the stretch is looked at closely whatever the day's bar and limits
+    say; whether there really is a fight or an announcement in it is for Claude to see.
+    """
+    live, kinds, lines = cfg.live, [], []
+    shouting = int(parts.get("shouting", 0))
+    rows = said_at(words, live.fight_words) if live.fights else []
+    if live.fights and (shouting >= FIGHT_SHOUTING or len(rows) >= 2 or (rows and shouting >= STEP)):
+        kinds.append("fight")
+        signs = ([f"shouting for about {shouting} seconds"] if shouting else []) + \
+                ([f"\"{phrase}\" said at {media.clock(at)}" for at, phrase in rows[:4]])
+        lines.append("signs of a fight or an argument (" + "; ".join(signs) + "): if there is one, it must be among your picks")
+    told = said_at(words, live.announce_words) if live.announcements else []
+    if told:
+        kinds.append("announcement")
+        lines.append("words of an announcement (" + "; ".join(f"\"{phrase}\" at {media.clock(at)}" for at, phrase in told[:6])
+                     + "): each announcement in this stretch must be a clip of its own")
+    return kinds, lines
+
+
 def _unit(value: float) -> float:
     return float(min(1.0, max(0.0, value)))
 
@@ -284,7 +327,8 @@ def _unit(value: float) -> float:
 class Heard:
     score: int  # 0 to 100: how much the stretch stands out
     parts: dict  # what the score is made of, for the app
-    quiet: bool = False  # nothing stood out in the sound or the chat; what is said was not even transcribed
+    quiet: bool = False  # nothing stood out in the sound, the chat or what is said
+    must: list[str] = field(default_factory=list)  # "fight", "announcement": signs of what is always looked at closely
     boosts: list[tuple[float, float]] = field(default_factory=list)  # reactions: (seconds into the stretch, strength)
     chat: list[float] | None = None  # chat messages: seconds into the stretch
     lines: list[str] = field(default_factory=list)  # the same in words, for Claude
@@ -351,17 +395,19 @@ def listen(cfg: Config, video: Path, sid: str, start: float, end: float, chat: C
         if paid:
             lines.append(f"{paid} Super Chat(s) came in")
 
-    if not parts["loud"] and not parts.get("reactions") and not parts.get("chat"):
-        return Heard(0, parts, quiet=True, chat=offsets)
-
+    # What is said is always written down: an announcement can be made in a calm voice to a quiet house.
+    # A stretch with nobody speaking costs next to nothing here; the speech model only runs where there is speech.
     words = transcribe.transcribe(cfg, wav, work / "transcripts" / f"{sid}.json")
     hits = cue_hits(cfg, " ".join(w.w for w in words))
     parts["words"] = round(_unit(sum(hits.values()) / minutes / 2.0), 2)
     parts["said"] = [cue for cue, _ in sorted(hits.items(), key=lambda kv: -kv[1])[:6]]
     parts["spoken"] = len(words)
+    must, signs = must_look(cfg, words, parts)
+    parts["must"] = must
     have = {name: weight for name, weight in WEIGHTS.items() if name in parts}
     score = round(100 * sum(parts[name] * weight for name, weight in have.items()) / sum(have.values()))
-    return Heard(int(score), parts, boosts=boosts, chat=offsets, lines=lines)
+    quiet = not must and not parts["loud"] and not parts.get("reactions") and not parts.get("chat") and not parts["words"]
+    return Heard(0 if quiet else int(score), parts, quiet=quiet, must=must, boosts=boosts, chat=offsets, lines=[*signs, *lines])
 
 
 def bar(cfg: Config, history: list[float]) -> int:
@@ -457,7 +503,8 @@ def status(cfg: Config) -> dict:
             "stream": data.get("stream") if running else None, "chat": data.get("chat") or {}, "behind": data.get("behind", 0),
             "today": data.get("today") or {}, "bar": data.get("bar", cfg.live.floor), "blocks": (data.get("blocks") or [])[-40:],
             "limits": {"clips_per_day": cfg.live.clips_per_day, "looks_per_day": cfg.live.looks_per_day, "post_now": cfg.live.post_now,
-                       "now_per_day": cfg.live.now_per_day, "block_minutes": cfg.live.block_minutes, "chat": cfg.live.chat}}
+                       "now_per_day": cfg.live.now_per_day, "block_minutes": cfg.live.block_minutes, "chat": cfg.live.chat,
+                       "fights": cfg.live.fights, "announcements": cfg.live.announcements}}
 
 
 # --- the watch ---------------------------------------------------------------------------------
@@ -662,9 +709,20 @@ class Watcher:
             self.state["bar"] = level
             self.state["history"].append(heard.score)
             del self.state["history"][:-int(1440 / max(1.0, live.block_minutes))]
+            always = bool(heard.must) and today["looked"] < live.looks_per_day * 2  # a fight or an announcement: bar and limits aside
+            if heard.must:
+                entry["must"] = heard.must
             if heard.quiet:
                 self._count("quiet")
                 entry["outcome"] = "quiet: nothing stood out"
+            elif always:
+                self._count("looked")
+                self.log(f"signs of {' and '.join('a fight' if kind == 'fight' else 'an announcement' for kind in heard.must)} ({heard.score}): {'; '.join(heard.lines)}")
+                entry["outcome"], made = self.clip(cfg, self._item(cfg, stream, sid, video, start, end, length, heard), heard.score, extra=len(heard.must))
+                entry["clips"] = [{"id": rec["id"], "title": rec.get("title", ""), "now": bool(rec.get("at_once"))} for rec in made]
+                for rec in made:
+                    self.state["taken"].append([round(start + float(rec["start"]), 1), round(start + float(rec["end"]), 1)])
+                self.state["taken"] = [span for span in self.state["taken"] if span[1] > time.time() - 6 * 3600]
             elif heard.score < level:
                 entry["outcome"] = f"did not stand out enough (today's bar is {level})"
             elif heard.score < live.sure and today["looked"] >= live.looks_per_day:
@@ -715,10 +773,14 @@ class Watcher:
         today = [t for t in sent if (now - t).total_seconds() < 86400]
         return live.post_now and len(today) < live.now_per_day and all((now - t).total_seconds() >= live.now_gap_minutes * 60 for t in today)
 
-    def clip(self, cfg: Config, item: intake.Item, score: int) -> tuple[str, list[dict]]:
-        """Hand one stretch to the clip maker. Returns what came of it in words, and the clips that were made."""
+    def clip(self, cfg: Config, item: intake.Item, score: int, extra: int = 0) -> tuple[str, list[dict]]:
+        """Hand one stretch to the clip maker. Returns what came of it in words, and the clips that were made.
+
+        `extra` clips may be taken beyond the usual number for one stretch: a fight or an announcement in it is not
+        to lose its place to whatever else happens in the same ten minutes.
+        """
         own = copy.deepcopy(cfg)
-        own.moments.max_per_source = cfg.live.clips_per_block
+        own.moments.max_per_source = cfg.live.clips_per_block + extra
         with Lock(cfg.path("state") / "making.lock", wait=MAKING_WAIT) as held:
             if not held:
                 return "a run was making clips for too long; this stretch was let go", []

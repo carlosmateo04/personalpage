@@ -64,7 +64,23 @@ Two things only you can settle:
   does not make a clip "original" in a platform's eyes: for a platform's own
   payments, add your commentary to the clips (the clip card has a recorder).
 
-## 4. Go live
+## 4. The participants
+
+Open Settings, Participants. The names there are the ones press reports gave
+before the premiere; the reports did not agree with each other. Once the
+housemates are in the house:
+
+- remove anyone who is not in it and add anyone missing, with the names they
+  go by (a nickname, a stage name);
+- type in each one's Instagram, TikTok and Facebook account, looked up on the
+  platform itself. Leave an account empty rather than guess: an empty one is
+  simply not mentioned, a wrong one tags a stranger.
+
+Claude says who is in each clip from names said in it or written on screen,
+and the caption then mentions those people and carries their hashtags. A clip
+where nobody is named mentions nobody; tick who is in it on the clip's card.
+
+## 5. Go live
 
 Follow the Business tab from the top: check everything, connect, make a first
 clip, post it, look at it while signed out, then switch on "Post

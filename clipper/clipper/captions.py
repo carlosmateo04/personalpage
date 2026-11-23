@@ -99,6 +99,10 @@ def _inline(hex_color: str) -> str:
     return "&H" + ass_color(hex_color)[4:] + "&"
 
 
+# Display fonts for the title, shipped in assets/fonts: (size against the captions' size, letters per line).
+TITLE_FONTS = {"Bangers": (1.35, 20), "Anton": (1.25, 22), "Luckiest Guy": (0.95, 18)}
+
+
 def _readable_on(hex_color: str) -> str:
     """Black or white, whichever reads better on the given background."""
     h = hex_color.lstrip("#")
@@ -130,6 +134,11 @@ def build(cfg: Config, words: list[Word], clip_len: float, hook: str = "", label
         # The headline's twin in reverse: white on black, so a note is not mistaken for the headline.
         f"Style: Callout,{c.font},{int(c.size * 0.56)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,3,14,0,5,40,40,0,1",
     ]
+    # The title on the video in a display font of its own: white with a heavy black edge, no box.
+    scale, width = TITLE_FONTS.get(r.title_font, (0.62, 24))
+    if r.title_font:
+        size = int(c.size * scale)
+        styles.append(f"Style: Title,{r.title_font},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,1,0,1,{max(4, size // 11)},{max(2, size // 22)},5,40,40,0,1")
     x, y = W // 2, int(H * c.y)
     active_tag = "&H" + active[4:] + "&"  # inline colour tags take &HBBGGRR&
     events: list[str] = []
@@ -145,16 +154,25 @@ def build(cfg: Config, words: list[Word], clip_len: float, hook: str = "", label
     if label:
         side = rf"\an9\pos({int(W * 0.955)},{top})" if badge else rf"\an7\pos({int(W * 0.045)},{top})"
         event(0, clip_len, "Label", rf"{{{side}}}{label}", 2)
+    notes_at = int(H * 0.138)  # on-screen notes take the headline's place once it is gone
+    shown_until = 0.0
     if hook:
         text = hook.upper() if c.uppercase else hook
-        event(0, min(r.hook_seconds, clip_len), "Hook", rf"{{\an5\pos({x},{int(H * 0.138)})\fad(120,200)}}{_wrap(text, 24)}", 2)
-    shown_until = min(r.hook_seconds, clip_len) if hook else 0.0
+        until = clip_len if r.title_always else min(r.hook_seconds, clip_len)
+        if r.title_font:
+            event(0, until, "Title", rf"{{\an5\pos({x},{int(H * 0.19)})\fad(120,{0 if r.title_always else 200})}}{_wrap(text, width)}", 2)
+        else:
+            event(0, until, "Hook", rf"{{\an5\pos({x},{int(H * 0.138)})\fad(120,{0 if r.title_always else 200})}}{_wrap(text, 24)}", 2)
+        if r.title_always:
+            notes_at = int(H * (0.33 if r.title_font else 0.24))  # the title stays: notes go under it
+        else:
+            shown_until = until
     for note in sorted(callouts or [], key=lambda n: n["at"]):
         text = re.sub(r"[{}\\]", "", str(note["text"])).strip()
         begin = max(float(note["at"]), shown_until + 0.2)  # never over the headline or the note before
         finish = min(begin + CALLOUT_SECONDS, clip_len)
         if text and finish - begin >= 1.0:
-            event(begin, finish, "Callout", rf"{{\an5\pos({x},{int(H * 0.138)})\fad(120,200)}}{_wrap(text.upper() if c.uppercase else text, 24)}", 2)
+            event(begin, finish, "Callout", rf"{{\an5\pos({x},{notes_at})\fad(120,200)}}{_wrap(text.upper() if c.uppercase else text, 24)}", 2)
             shown_until = finish
     footer = "  \u2022  ".join(t for t in (re.sub(r"[{}\\]", "", credit), cfg.brand.handle) if t)
     if footer:

@@ -187,6 +187,8 @@ class Render:
     preset: str = "veryfast"
     loudness: float = -14.0
     hook_seconds: float = 3.5
+    title_font: str = ""  # the font of the title on the video (a family in assets/fonts: Bangers, Anton, Luckiest Guy); empty = the captions' font, in a box
+    title_always: bool = False  # keep the title on for the whole clip instead of its first seconds
     progress_bar: bool = True  # a thin bar across the top that fills as the clip plays
 
 
@@ -346,6 +348,18 @@ class Progress:
 
 
 @dataclass
+class Person:
+    """Someone who is in the footage: a participant of the show. Set in the app (Settings, Participants)."""
+
+    name: str = ""  # as it is written in titles and captions
+    also: list[str] = field(default_factory=list)  # other names and spellings they go by: a nickname, a stage name
+    instagram: str = ""  # their accounts, without the @; an empty one is simply not mentioned
+    tiktok: str = ""
+    facebook: str = ""
+    hashtag: str = ""  # their own hashtag; left empty, it is made from the name
+
+
+@dataclass
 class Live:
     """The live watch: a stream that is on air around the clock is recorded without a break, every stretch
     of it is listened to, and what stands out is clipped as it happens. See clipper/live.py."""
@@ -373,6 +387,10 @@ class Live:
     chat: bool = True  # follow the stream's chat: how fast it moves is the audience's reaction
     chat_lag: float = 8.0  # seconds the chat runs behind what it reacts to
     cue_words: list[str] = field(default_factory=list)  # words that mark a moment, besides the sections' cues
+    fights: bool = True  # a stretch with the signs of a fight or an argument is always looked at, whatever the day's bar and limits
+    fight_words: list[str] = field(default_factory=list)  # what people say in one ("pelea", "falta de respeto")
+    announcements: bool = True  # the same for an announcement: each one is to be a clip
+    announce_words: list[str] = field(default_factory=list)  # what opens or makes one ("atención", "queda eliminado")
     backlog_minutes: int = 60  # recorded footage waiting to be listened to beyond this is let go, oldest first
     renew_hours: float = 5.0  # the stream's address is asked for again this often; it stops working after some hours
     look_every: int = 120  # seconds between looks for the stream while none is on air
@@ -447,6 +465,7 @@ class Config:
     live: Live = field(default_factory=Live)
     captures: list[str] = field(default_factory=list)  # folders your own gameplay is recorded to; set in the app
     search: Search = field(default_factory=Search)
+    people: list[Person] = field(default_factory=list)  # who is in the footage, with their accounts; named in titles and captions
     edition: str = ""  # what the settings on this computer were made for (set by the app; see settings.migrate)
     launch: dict[str, Any] = field(default_factory=dict)  # steps of the go-live checklist ticked by hand
     pinned: str = ""  # the data folder this configuration was loaded for (set by load, not a setting)
@@ -557,6 +576,8 @@ def load(path: str | Path | None = None, data_dir: str | Path | None = None) -> 
 def validate(cfg: Config) -> None:
     if cfg.publish.mode not in ("dry_run", "live"):
         raise ConfigError("publish.mode must be dry_run or live")
+    if any(not p.name.strip() for p in cfg.people):
+        raise ConfigError("people: every entry needs a name")
     if cfg.brand.kind not in ("gameplay", "show"):
         raise ConfigError("brand.kind must be gameplay or show")
     if cfg.monetize.music not in ("note", "hold"):

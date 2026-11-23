@@ -29,9 +29,9 @@ def shipped(tmp_path, monkeypatch):
 
 def test_the_shipped_settings_are_for_the_show(shipped):
     cfg = shipped
-    assert (cfg.brand.game, cfg.brand.kind, cfg.brand.language) == ("La Casa de Alofoke 3", "show", "es")
+    assert (cfg.brand.game, cfg.brand.kind, cfg.brand.language) == ("La Casa de Alofoke 3", "show", "es-DO")
     assert cfg.publish.platforms == ["tiktok", "instagram", "facebook"] and cfg.rights.not_on == ["youtube"]  # the production's terms
-    assert [s.name for s in cfg.sections] == ["drama", "romance", "risas", "retos", "gala", "moments"] and cfg.section("").name == "moments"
+    assert [s.name for s in cfg.sections] == ["drama", "romance", "risas", "retos", "gala", "anuncios", "moments"] and cfg.section("").name == "moments"
     assert not (cfg.filters.no_facecam or cfg.filters.no_commentary or cfg.filters.no_cutscenes)  # a show is people on camera talking
     assert cfg.rights.block_channels == [] and rights.permission_for(cfg, "alofoke radio show") == TERMS
     assert cfg.seo.hashtags[0] == "#lacasadealofoke" and "Rockstar" not in cfg.seo.fan_channel_note and cfg.publish.mode == "dry_run"

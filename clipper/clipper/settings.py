@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote_plus, urlparse
@@ -37,7 +38,7 @@ EDITABLE: dict[str, set[str]] = {
     "monetize": {"enabled", "calm_open", "mute_profanity", "music", "music_share", "min_height", "strict"},
     "ai": {"enabled", "provider", "model", "aws_profile", "aws_region", "scout", "edit", "direction", "effort", "scout_effort", "callouts",
            "login_profile", "account", "accounts"},
-    "render": {"progress_bar", "layout"},
+    "render": {"progress_bar", "layout", "title_font", "title_always"},
     "campaign": {"name", "paid", "disclosure_label", "disclosure_tag", "required_hashtags", "credit", "rate_per_1k", "min_payout", "max_payout",
                  "fee", "counted_platforms", "submit_url", "ends"},
     "money": {"currency", "monthly_costs"},
@@ -48,7 +49,7 @@ EDITABLE: dict[str, set[str]] = {
     "audience": {"enabled", "credit_comment"},
     "rights": {"claims_before_block", "block_channels"},
     "launch": {"seen_public"},
-    "live": {"enabled", "clips_per_day", "looks_per_day", "post_now", "chat"},
+    "live": {"enabled", "clips_per_day", "looks_per_day", "post_now", "chat", "fights", "announcements"},
 }
 
 
@@ -85,6 +86,9 @@ def update(data_root: Path, changes: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("captures is a list of folders")
             current["captures"] = [v.strip() for v in values if v.strip()][:10]
             continue
+        if section == "people":  # who is in the footage, with their accounts
+            current["people"] = people_from(values)
+            continue
         if section == "edits":  # the cut each platform gets: {platform: {min_len, max_len}}
             if not isinstance(values, dict) or any(not isinstance(v, dict) or set(v) - {"min_len", "max_len"} for v in values.values()):
                 raise ValueError("edits: each platform takes min_len and max_len")
@@ -101,6 +105,31 @@ def update(data_root: Path, changes: dict[str, Any]) -> dict[str, Any]:
         current.setdefault(section, {}).update(values)
     save(data_root, current)
     return current
+
+
+def account_name(text: object) -> str:
+    """An account as typed, tidied to its bare name: "@monchy", "https://www.instagram.com/monchy/?hl=es" and "monchy" are the same."""
+    name = str(text or "").strip().split("?")[0].rstrip("/").rsplit("/", 1)[-1].lstrip("@").strip()
+    return name if re.fullmatch(r"[\w.\-]{1,60}", name) else ""
+
+
+def people_from(values: object) -> list[dict[str, Any]]:
+    """The participants as the app sends them, checked and tidied."""
+    if not isinstance(values, list) or any(not isinstance(v, dict) for v in values):
+        raise ValueError("people is a list of participants")
+    out: list[dict[str, Any]] = []
+    for entry in values[:60]:
+        name = re.sub(r"\s+", " ", str(entry.get("name", ""))).strip()[:60]
+        if not name or any(name.lower() == p["name"].lower() for p in out):
+            continue
+        also = entry.get("also") or []
+        if isinstance(also, str):
+            also = also.split(",")
+        tag = re.sub(r"[^\w]", "", str(entry.get("hashtag", "")), flags=re.UNICODE)[:40]
+        out.append({"name": name, "also": [a for a in (re.sub(r"\s+", " ", str(x)).strip()[:60] for x in also) if a][:8],
+                    "instagram": account_name(entry.get("instagram")), "tiktok": account_name(entry.get("tiktok")),
+                    "facebook": account_name(entry.get("facebook")), "hashtag": tag})
+    return out
 
 
 def overlay(base: dict[str, Any], local: dict[str, Any]) -> dict[str, Any]:
@@ -163,7 +192,7 @@ def search_text(url: str) -> str:
     return url if parsed.scheme in ("http", "https") else ""
 
 
-STALE = ("searches", "filters", "sections", "seo", "campaign", "captures", "rights", "search")  # settings that only fit what was clipped before
+STALE = ("searches", "filters", "sections", "seo", "campaign", "captures", "rights", "search", "people")  # settings that only fit what was clipped before
 
 
 def migrate(data_root: Path, subject: str) -> dict[str, Any]:

@@ -153,13 +153,15 @@ def stretch(tmp_path, burst: bool, seconds: int = 120) -> Path:
     return out
 
 
-def test_a_stretch_that_stands_out_scores_high_and_a_quiet_one_is_not_even_transcribed(show, tmp_path, monkeypatch):
+def test_a_stretch_that_stands_out_scores_high_and_a_quiet_one_scores_nothing(show, tmp_path, monkeypatch):
     monkeypatch.setattr(media, "extract_audio", lambda video, dst: Path(video))  # the recordings here are sound already
     monkeypatch.setattr(live, "sounds", lambda cfg, wav: None)  # the sound model is tried on its own below
     transcribed: list[str] = []
 
     def said(cfg, wav, cache=None):
         transcribed.append(Path(wav).name)
+        if Path(wav).name == "calm.wav":
+            return speak("y entonces me fui para la cocina a buscar un vaso de agua")
         return speak("pero qué pelea ay dios mío no puede ser lo van a eliminar esta noche nominado")
 
     monkeypatch.setattr(transcribe, "transcribe", said)
@@ -168,11 +170,12 @@ def test_a_stretch_that_stands_out_scores_high_and_a_quiet_one_is_not_even_trans
     start = 1_800_000_000.0
     for k in range(7):  # an ordinary evening: quiet talk, the chat at its usual pace
         heard = live.listen(show, stretch(tmp_path, burst=False), f"calm{k}", start, start + 120, Rush(start, 2, None), memory)
-        assert heard.quiet and heard.score == 0 and heard.parts["loud"] == 0 and heard.parts["chat"] == 0
-    assert transcribed == [] and len(memory["loud"]) == 7 and memory["chat"] == [10.0] * 7
+        assert heard.quiet and heard.score == 0 and heard.parts["loud"] == 0 and heard.parts["chat"] == 0 and heard.must == []
+    # What is said is written down every time: an announcement can come in a calm voice.
+    assert transcribed == ["calm.wav"] * 7 and len(memory["loud"]) == 7 and memory["chat"] == [10.0] * 7
 
     heard = live.listen(show, stretch(tmp_path, burst=True), "loud", start, start + 120, Rush(start, 2, rush_at=62, paid=3), memory)
-    assert transcribed == ["loud.wav"] and not heard.quiet
+    assert transcribed[-1] == "loud.wav" and not heard.quiet
     assert heard.parts["loud"] > 0.5 and heard.parts["chat"] == 1 and heard.parts["chat_x"] > 10 and heard.parts["superchats"] == 3
     assert heard.parts["words"] == 1 and set(heard.parts["said"]) == {"pelea", "eliminar", "no puede ser", "nominado"}
     assert heard.score >= show.live.sure
@@ -189,6 +192,37 @@ def test_the_sound_model_judges_every_five_seconds(show, tmp_path):
     heard = live.sounds(show, stretch(tmp_path, burst=False, seconds=30))
     assert len(heard) == 6 and all(set(h) == {"laughter", "shouting", "cheering", "crying"} and all(0 <= v <= 1 for v in h.values()) for h in heard)
     assert max(h["laughter"] for h in heard) < live.HEARD and max(h["cheering"] for h in heard) < live.HEARD  # plain talk is neither
+
+
+def test_signs_of_a_fight_or_an_announcement_are_read_from_the_sound_and_the_words(show):
+    show.live.fight_words = ["falta de respeto", "cállate", "a las manos"]
+    show.live.announce_words = ["atención habitantes", "queda eliminado", "el ganador es"]
+    row = speak("oye cállate ya", 10) + speak("eso es una Falta de Respeto, ¿oíste?", 20) + speak("Atencion, habitantes: el ganador es...", 300)
+    assert live.said_at(row, show.live.fight_words) == [(pytest.approx(10.3), "cállate"), (pytest.approx(20.9), "falta de respeto")]  # accents and capitals aside
+    kinds, lines = live.must_look(show, row, {"shouting": 0})
+    assert kinds == ["fight", "announcement"]
+    assert lines[0] == 'signs of a fight or an argument ("cállate" said at 0:10; "falta de respeto" said at 0:21): if there is one, it must be among your picks'
+    assert lines[1] == 'words of an announcement ("atención habitantes" at 5:00; "el ganador es" at 5:01): each announcement in this stretch must be a clip of its own'
+
+    calm = speak("nos vamos a dormir ya", 5)
+    assert live.must_look(show, calm, {"shouting": 5}) == ([], [])  # a shout by itself is not a fight
+    assert live.must_look(show, calm, {"shouting": 10})[0] == ["fight"]  # ten seconds of it is
+    assert live.must_look(show, speak("oye cállate ya", 10), {"shouting": 0})[0] == []  # one sharp word is not
+    assert live.must_look(show, speak("oye cállate ya", 10), {"shouting": 5})[0] == ["fight"]  # with shouting it is
+    assert live.must_look(show, speak("queda eliminado de la casa", 40), {})[0] == ["announcement"]  # said calmly, to a quiet house
+    show.live.fights = show.live.announcements = False
+    assert live.must_look(show, row, {"shouting": 60}) == ([], [])
+
+
+def test_an_announcement_in_a_calm_voice_is_not_taken_for_a_quiet_stretch(show, tmp_path, monkeypatch):
+    monkeypatch.setattr(media, "extract_audio", lambda video, dst: Path(video))
+    monkeypatch.setattr(live, "sounds", lambda cfg, wav: None)
+    monkeypatch.setattr(transcribe, "transcribe", lambda cfg, wav, cache=None: speak("atención habitantes la producción ha decidido que queda eliminado", 30))
+    show.live.announce_words = ["atención habitantes", "queda eliminado"]
+    memory = {"loud": [-20.0] * 8}  # louder evenings before: by its sound this stretch is nothing
+    heard = live.listen(show, stretch(tmp_path, burst=False), "calm", 1_800_000_000.0, 1_800_000_120.0, None, memory)
+    assert heard.parts["loud"] == 0 and not heard.quiet and heard.must == ["announcement"] and heard.parts["must"] == ["announcement"]
+    assert heard.lines[0].startswith('words of an announcement ("atención habitantes" at 0:30; "queda eliminado" at 0:3')
 
 
 def test_cue_words_are_found_with_their_accents(show):
@@ -295,9 +329,11 @@ def test_what_becomes_of_a_stretch_depends_on_its_score_and_on_the_days_limits(w
     scores = iter([])
     monkeypatch.setattr(live, "listen", lambda *a, **k: next(scores))
     handed: list[intake.Item] = []
+    extras: list[int] = []
 
-    def clip(cfg, item, score):
+    def clip(cfg, item, score, extra=0):
         handed.append(item)
+        extras.append(extra)
         w._count("clips")
         return "1 clip(s) made", [{"id": f"c{len(handed)}", "title": "Se arma la discusión", "start": 190.0, "end": 235.0, "at_once": len(handed) == 1}]
 
@@ -335,9 +371,28 @@ def test_what_becomes_of_a_stretch_depends_on_its_score_and_on_the_days_limits(w
     assert go(50)["outcome"] == "today's number of clips is reached"
     assert go(75)["outcome"] == "1 clip(s) made" and len(handed) == 3  # something that big is always looked at
     today = w.state["today"]
-    assert (today["heard"], today["quiet"], today["looked"]) == (7, 1, 3) and len(w.state["history"]) == 7
+    assert (today["heard"], today["quiet"], today["looked"]) == (7, 1, 3) and len(w.state["history"]) == 7 and extras == [0, 0, 0]
+
+    # A fight or an announcement is never let pass: its stretch is looked at whatever its score and the day's limits.
+    def must(kinds: list[str], score: int = 5) -> dict:
+        nonlocal scores
+        found = heard(score)
+        found.must, found.lines = kinds, ["signs of a fight or an argument (shouting for about 15 seconds): if there is one, it must be among your picks"]
+        scores = iter([found])
+        w.record(3)
+        assert w.work()
+        return w.state["blocks"][-1]
+
+    live_cfg.looks_per_day, live_cfg.clips_per_day = 3, 1  # both used up for ordinary stretches
+    row = must(["fight"])
+    assert row["outcome"] == "1 clip(s) made" and row["must"] == ["fight"] and row["score"] == 5 and extras[-1] == 1  # with room for one clip more
+    assert "it must be among your picks" in handed[-1].signals and any(line.startswith("signs of a fight (5)") for line in w.said)
+    assert must(["fight", "announcement"])["outcome"] == "1 clip(s) made" and extras[-1] == 2
+    assert must(["announcement"])["outcome"] == "1 clip(s) made" and today["looked"] == 6
+    assert must(["announcement"])["outcome"] == "did not stand out enough (today's bar is 25)"  # twice the day's looks is where even these stop
     shown = live.status(w.cfg)
-    assert [b["score"] for b in shown["blocks"]] == [0, 20, 40, 45, 50, 50, 75] and shown["limits"]["clips_per_day"] == 2
+    assert [b["score"] for b in shown["blocks"]] == [0, 20, 40, 45, 50, 50, 75, 5, 5, 5, 5] and shown["limits"]["clips_per_day"] == 1
+    assert shown["limits"]["fights"] and shown["limits"]["announcements"]
 
 
 def test_a_big_moment_goes_out_at_once_but_not_too_many_and_not_two_close_together(watcher, tmp_path):

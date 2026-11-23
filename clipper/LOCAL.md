@@ -35,6 +35,9 @@ In the app:
   ten minutes of it, and makes clips of what stands out. The tab shows what it is recording,
   what it heard in each stretch and what became of it. It keeps going with this window closed;
   the computer has to stay on and awake (Windows: Settings, System, Power, "never" for sleep).
+- **Settings, Participants** is the list of who is in the show, with their Instagram, TikTok and
+  Facebook accounts. Check the names against the show and type the accounts in: the caption of a
+  clip mentions the people in it, and only accounts filled in here are mentioned.
 - **Make clips now** takes the most replayed stretches of the channel's finished streams and
   uploads about the show, and cuts the clips. Progress shows at the top and under Activity.
 - **Clips** shows each finished clip with a player. Edit its title and caption,

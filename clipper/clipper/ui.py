@@ -30,7 +30,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 from zoneinfo import ZoneInfo
 
-from . import (alerts, audience, channels, check, claude, config, connectors, desk, launch, learn, live, metadata, monetize, money, outbox, pipeline,
+from . import (alerts, audience, captions, channels, check, claude, config, connectors, desk, launch, learn, live, metadata, monetize, money, outbox, pipeline,
                progress, publish, review, rights, settings, signin, upkeep, variants)
 from .connectors import tiktok
 from .connectors import ConnectorError
@@ -327,7 +327,7 @@ class App:
                 "description": meta.get("youtube", {}).get("description", ""),
                 "section": section.label, "color": section.color,
                 "creator": rec.get("creator", ""), "origin": rec.get("origin", ""),
-                "permission": rec.get("permission", ""),
+                "permission": rec.get("permission", ""), "people": rec.get("people") or meta.get("people") or [],
                 "seconds": round(rec.get("end", 0) - rec.get("start", 0)),
                 "when": datetime.fromisoformat(rec["slot"]).astimezone(tz).strftime("%a %d %b, %H:%M") if rec.get("slot") else "",
                 "media": media, "links": rec.get("links", {}), "views": rec.get("views", {}),
@@ -377,6 +377,9 @@ class App:
                 "edits": {name: {"min_len": rule.get("min_len", 0), "max_len": rule.get("max_len", 0)} for name, rule in cfg.edits.items()
                           if name in publish.PLATFORMS},
                 "captures": cfg.captures, "learn": cfg.learn.enabled, "kind": cfg.brand.kind, "subject": cfg.brand.game,
+                "people": [{"name": p.name, "also": p.also, "instagram": p.instagram, "tiktok": p.tiktok, "facebook": p.facebook, "hashtag": p.hashtag}
+                           for p in cfg.people],
+                "title_font": cfg.render.title_font, "title_always": cfg.render.title_always, "title_fonts": list(captions.TITLE_FONTS),
                 "not_on": cfg.rights.not_on,
                 "alerts": {"enabled": cfg.alerts.enabled, "server": cfg.alerts.server, "events": cfg.alerts.events, "has_topic": bool(alerts.topic(cfg)),
                            "all": alerts.EVENTS},
@@ -685,7 +688,7 @@ class App:
                 if not low <= value <= high:
                     raise Problem(f"Between {low} and {high}.")
                 changes[key] = value
-        for key in ("post_now", "chat"):
+        for key in ("post_now", "chat", "fights", "announcements"):
             if key in body:
                 changes[key] = bool(body[key])
         if changes:

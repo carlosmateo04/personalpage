@@ -40,7 +40,7 @@ class TranscribeError(RuntimeError):
 
 def sample(cfg: Config) -> Path:
     """A few seconds of speech in the channel's language, for trying the pipeline without a real video."""
-    return cfg.models_dir / ASR_DIR / "test_wavs" / SAMPLES.get(cfg.brand.language, "en.wav")
+    return cfg.models_dir / ASR_DIR / "test_wavs" / SAMPLES.get(cfg.brand.language.split("-")[0], "en.wav")
 
 
 def models_present(cfg: Config) -> bool:
