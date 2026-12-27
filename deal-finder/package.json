@@ -10,7 +10,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "preview": "node scripts/preview.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fredoka": "^6.0.0",
@@ -22,6 +23,7 @@
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
     "typescript": "5.9",
     "vitest": "^5.1.2"
   }

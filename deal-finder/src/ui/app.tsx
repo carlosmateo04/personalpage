@@ -1,0 +1,94 @@
+'use client'
+
+import { useEffect } from 'react'
+import { start, useApp } from '@/data/store'
+import { Icon, Marble } from './art'
+import { APP_NAME } from './copy'
+import { Button } from './parts'
+import { go, toHash, useRoute } from './router'
+import { ChecksScreen } from './screens/checks'
+import { DealScreen } from './screens/deal'
+import { AddDealScreen, DealsScreen } from './screens/deals'
+import { DecisionScreen } from './screens/decision'
+import { MeScreen, SetupScreen } from './screens/me'
+import { OneLoanScreen } from './screens/one-loan'
+import { StepScreen } from './screens/steps'
+
+export function App() {
+  const { phase, settings, saving, unreadable } = useApp()
+  const route = useRoute()
+
+  useEffect(() => {
+    void start()
+  }, [])
+  useEffect(() => {
+    if (phase !== 'ready') return
+    if (settings.theme === 'system') document.documentElement.removeAttribute('data-app-theme')
+    else document.documentElement.setAttribute('data-app-theme', settings.theme)
+  }, [phase, settings.theme])
+  const place = toHash(route)
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [place])
+
+  if (phase === 'loading')
+    return (
+      <div className="splash" role="status" aria-label="Opening">
+        <Marble size={150} />
+        <strong>{APP_NAME}</strong>
+      </div>
+    )
+
+  const tabs = settings.setupDone && (route.screen === 'deals' || route.screen === 'me')
+  return (
+    <div className={`app ${tabs ? 'has-tabs' : ''}`}>
+      {saving === 'failing' && (
+        <p className="banner" role="alert">
+          Your last change was not saved. This browser may be blocking storage or be out of space. Copy a backup from Me before
+          you close the app.
+        </p>
+      )}
+      {unreadable > 0 && (
+        <p className="banner" role="alert">
+          {unreadable === 1 ? '1 saved item' : `${unreadable} saved items`} could not be read and {unreadable === 1 ? 'is' : 'are'} not
+          shown. Nothing was deleted.
+        </p>
+      )}
+      {settings.setupDone ? <Screen /> : <SetupScreen />}
+      {tabs && (
+        <nav className="tabs" aria-label="Main">
+          <a href={toHash({ screen: 'deals' })} aria-current={route.screen === 'deals' ? 'page' : undefined}>
+            <Icon name="house" size={26} /> Houses
+          </a>
+          <a href={toHash({ screen: 'me' })} aria-current={route.screen === 'me' ? 'page' : undefined}>
+            <Icon name="person" size={26} /> Me
+          </a>
+        </nav>
+      )}
+    </div>
+  )
+}
+
+function Screen() {
+  const { deals, settings } = useApp()
+  const route = useRoute()
+  if (route.screen === 'deals') return <DealsScreen />
+  if (route.screen === 'add') return <AddDealScreen />
+  if (route.screen === 'me') return <MeScreen />
+
+  const deal = deals.find((d) => d.id === route.id)
+  if (!deal)
+    return (
+      <main className="screen empty">
+        <Marble size={150} mood="thinking" />
+        <h1>That house is not on this device</h1>
+        <p>It may have been removed, or it was added on another device.</p>
+        <Button onClick={() => go({ screen: 'deals' })}>See your houses</Button>
+      </main>
+    )
+  if (route.screen === 'deal') return <DealScreen deal={deal} settings={settings} />
+  if (route.screen === 'one-loan') return <OneLoanScreen deal={deal} settings={settings} />
+  if (route.step === 'checks') return <ChecksScreen deal={deal} />
+  if (route.step === 'decision') return <DecisionScreen deal={deal} settings={settings} />
+  return <StepScreen deal={deal} step={route.step} settings={settings} />
+}
