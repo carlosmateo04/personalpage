@@ -1,0 +1,9 @@
+node_modules/
+.next/
+out/
+preview/
+next-env.d.ts
+*.tsbuildinfo
+.env*
+# Never commit real deals, backups or price books: this repository is public.
+*.backup.json
