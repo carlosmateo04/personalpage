@@ -1,12 +1,12 @@
 'use client'
 
 import { CHECKS, type CheckId, type CheckStatus } from '@/data/checks'
-import { inOrder, openFacts, ownAssumptions, type Assumption, type Deal, type FactId, type StepId } from '@/data/deal'
+import { assessDeal, inOrder, openFacts, ownAssumptions, type Assumption, type Deal, type FactId, type StepId } from '@/data/deal'
 import type { Settings } from '@/data/settings'
 import { updateDeal } from '@/data/store'
 import { day, number, percent, todayIso } from '@/format'
 import { Icon, Marble } from '../art'
-import { CHECK_STATUS_NAMES, CHECK_TEXT, FACTS, FIGURE_NAMES } from '../copy'
+import { CHECK_STATUS_NAMES, CHECK_TEXT, FACTS, FIGURE_NAMES, checksLine } from '../copy'
 import { Button, Chips, Confetti } from '../parts'
 import { go, toHash } from '../router'
 import { TopBar } from './one-loan'
@@ -18,23 +18,19 @@ export function ChecksScreen({ deal, settings }: { deal: Deal; settings: Setting
   const askLender = deal.secondKind !== 'none' && deal.lenderPermission !== 'yes'
   const left = open.length + (askLender ? 1 : 0)
   const forClosing = CHECKS.filter((c) => c.when === 'before_closing' && deal.checks[c.id].status !== 'clear').length
-  const done = left === 0 && forClosing === 0
+  const a = assessDeal(deal, settings)
+  const ready = left === 0 && a.status === 'complete' && a.verdict === 'go'
+  const { title, line } = checksLine(left, forClosing, a)
   return (
     <main className="screen">
       <TopBar title="Checks" onBack={() => go({ screen: 'deal', id: deal.id })} demo={deal.isDemo} />
       <section className="checks-head">
-        <Marble size={96} mood={left === 0 ? 'cheer' : 'thinking'} />
+        <Marble size={96} mood={ready ? 'cheer' : 'thinking'} />
         <div>
-          <h2>{done ? 'Every check is clear' : left === 0 ? 'Ready for an offer' : `${left} still open`}</h2>
-          <p>
-            {done
-              ? 'Nice work. You asked the hard questions first.'
-              : left === 0
-                ? `${forClosing} more to finish before you close.`
-                : 'A house reaches Go only when all of these are clear.'}
-          </p>
+          <h2>{title}</h2>
+          <p>{line}</p>
         </div>
-        {done && <Confetti />}
+        {ready && forClosing === 0 && <Confetti />}
       </section>
 
       {(facts.length > 0 || askLender) && (

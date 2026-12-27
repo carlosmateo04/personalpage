@@ -60,6 +60,15 @@ const both = (a: Touched, b: Partial<Touched>): Touched => ({
 })
 let unsaved = nothing()
 
+/** Each record alone, so that one that does not fit holds back no other. */
+const oneByOne = (t: Touched): Touched[] =>
+  [
+    ...[...t.deals].map((id) => ({ deals: new Set([id]) })),
+    ...(t.settings ? [{ settings: true }] : []),
+    ...(t.draft ? [{ draft: true }] : []),
+    ...[...t.photos].map((id) => ({ photos: new Set([id]) })),
+  ].map((part) => both(nothing(), part))
+
 /** A touched record that is still on screen is written. One that is not was removed. */
 function changesIn(t: Touched): storage.Changes {
   const deals = state.deals.filter((d) => t.deals.has(d.id))
@@ -80,26 +89,32 @@ function changesIn(t: Touched): storage.Changes {
  */
 async function persist(touched: Partial<Touched>): Promise<boolean> {
   if (state.saving === 'off') return false
-  const now = both(unsaved, touched)
+  const all = both(unsaved, touched)
+  // What was replaced in full can only be written in full.
+  const together = all.everything || isNothing(unsaved)
   unsaved = nothing()
   unfinished++
   writes++
-  try {
-    await (now.everything ? storage.replaceAll({ ...savedData(), draft: state.draft }) : storage.save(changesIn(now)))
-    otherTabs?.postMessage('saved')
-    if (state.saving === 'failing' && isNothing(unsaved)) {
-      set({ saving: 'ok' })
-      // Other tabs may have saved changes that were not shown here in the meantime.
-      queueMicrotask(() => void refresh())
-    }
-    return true
-  } catch {
-    unsaved = both(unsaved, now)
-    set({ saving: 'failing' })
-    return false
-  } finally {
-    unfinished--
+  const write = (part: Touched) =>
+    (part.everything ? storage.replaceAll({ ...savedData(), draft: state.draft }) : storage.save(changesIn(part))).then(
+      () => true,
+      () => false,
+    )
+  let failed = nothing()
+  if (!together || !(await write(all))) {
+    if (all.everything) failed = all
+    else for (const part of oneByOne(all)) if (!(await write(part))) failed = both(failed, part)
   }
+  unfinished--
+  unsaved = both(unsaved, failed)
+  otherTabs?.postMessage('saved')
+  if (!isNothing(failed)) set({ saving: 'failing' })
+  else if (state.saving === 'failing' && isNothing(unsaved) && unfinished === 0) {
+    set({ saving: 'ok' })
+    // Other tabs may have saved changes that were not shown here in the meantime.
+    queueMicrotask(() => void refresh())
+  }
+  return isNothing(failed)
 }
 
 // --- The same app open twice ----------------------------------------------------------------

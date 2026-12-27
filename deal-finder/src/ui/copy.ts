@@ -2,6 +2,7 @@
 import {
   DELAY_MONTHS,
   STRESS,
+  type Assessment,
   type CompleteAssessment,
   type ExplainedKey,
   type Failure,
@@ -50,6 +51,16 @@ export function passLine(a: CompleteAssessment): string {
         ? 'The rent cannot carry a loan and still leave your minimum profit, whatever the price.'
         : 'The rent cannot carry a loan, whatever the price.'
   return a.inputs.secondKind === 'none' ? 'No realistic price makes this work without a second loan.' : VERDICTS.pass.line
+}
+
+/** What the checks add up to. They can all be clear on a house whose numbers fail. */
+export function checksLine(open: number, forClosing: number, a: Assessment): { title: string; line: string } {
+  if (open > 0) return { title: `${open} still open`, line: 'A house reaches Go only when all of these are clear.' }
+  const go = a.status === 'complete' && a.verdict === 'go'
+  const title = forClosing === 0 ? 'Every check is clear' : go ? 'Ready for an offer' : 'Clear so far'
+  if (a.status !== 'complete') return { title, line: 'Some numbers are still missing.' }
+  if (!go) return { title, line: `But the numbers say ${VERDICTS[a.verdict].name}, so this is not ready for an offer.` }
+  return { title, line: forClosing === 0 ? 'Nice work. You asked the hard questions first.' : `${forClosing} more to finish before you close.` }
 }
 
 export const LIMITS: Record<LimitName, { name: string; why: string }> = {

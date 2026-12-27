@@ -52,6 +52,7 @@ src/ui/         Screens. copy.ts holds the words for results
   worked example. The app also shows the cash needed if neither lender raises its loan.
 - "Before you close" checks do not hold back a Go, but the app says the deal is not ready to close. A
   problem found in any check does hold it back.
+- A record that cannot be saved, such as a photo on a full phone, never holds back the others.
 - A warning stays on screen until every change is really saved. Data that cannot be opened is never
   shown as an empty app or written over.
 

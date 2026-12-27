@@ -1,8 +1,8 @@
 'use client'
 
-import { useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import type { DecisionBasis } from '@/engine'
-import { changeLender, chooseSource, inOrder, sameTerms, typeFigure, type Deal, type Figure, type FigureKey, type LoanId, type SourceId, type TermStatus } from '@/data/deal'
+import { changeLender, chooseSource, inOrder, keepLender, typeFigure, type Deal, type Figure, type FigureKey, type LoanId, type SourceId, type TermStatus } from '@/data/deal'
 import { updateDeal } from '@/data/store'
 import { day, todayIso } from '@/format'
 import { FIGURE_NAMES, SOURCE_NAMES } from './copy'
@@ -37,7 +37,6 @@ export function FigureInput({
   big,
   hint,
   optional,
-  between,
   settled,
   agreed,
 }: {
@@ -48,11 +47,9 @@ export function FigureInput({
   big?: boolean
   hint?: string
   optional?: boolean
-  /** Shown between the number and its sources. */
-  between?: ReactNode
   /** The figure as it was when its source was last chosen, when that happens outside this input. */
   settled?: RefObject<Figure>
-  /** The deal as it was when the loan this figure belongs to was last said to be quoted or not. */
+  /** The deal as it was when the loan this figure belongs to was last said to be quoted or not, when that can happen here. */
   agreed?: RefObject<Deal>
 }) {
   const f = deal.figures[figure]
@@ -67,7 +64,7 @@ export function FigureInput({
         value={f.value}
         unit={unit}
         max={MOST_FOR[figure] ?? MOST[unit]}
-        onChange={(value) => updateDeal(deal.id, (d) => typeFigure(d, figure, value, todayIso(), last.current, agreed?.current))}
+        onChange={(value) => updateDeal(deal.id, (d) => typeFigure(d, figure, value, todayIso(), last.current, (agreed ?? opened).current))}
         // A first answer keeps the source picked for it only until I leave the box.
         onLeave={() => {
           if (last.current.value === null) last.current = f
@@ -76,7 +73,6 @@ export function FigureInput({
         hint={hint}
         optional={optional}
       />
-      {between}
       {sources && (
         <Chips
           label="Where is this number from?"
@@ -175,26 +171,18 @@ export function LoanTerms({ deal, loan, figures, optional = [] }: { deal: Deal; 
     return next
   }
   const rename = (lender: string) => {
-    const other = before === null && opened.current.trim() !== '' && lender.trim() !== opened.current.trim()
-    if (!other) return void setTerms({ lender })
+    const same = opened.current.trim() === '' || lender.trim() === opened.current.trim()
+    if (same && before) return sameLender(before, lender)
+    if (same || before) return void setTerms({ lender })
     setBefore(deal)
     updateDeal(deal.id, (d) => changeLender(d, loan, lender, todayIso()))
   }
-  const sameLender = () => {
-    if (!before) return
-    // Terms I have changed since then are still not this lender's quote.
-    const quote = sameTerms(deal, before, loan) ? before.loans[loan] : terms
-    const next = {
-      ...deal,
-      lenderPermission: before.lenderPermission,
-      checks: before.checks,
-      loans: { ...deal.loans, [loan]: { ...quote, lender: terms.lender } },
-    }
+  const sameLender = (before: Deal, lender: string) => {
+    const next = keepLender(deal, before, loan, lender)
     updateDeal(deal.id, () => next)
     agreed.current = next
-    opened.current = terms.lender
+    opened.current = lender
     setBefore(null)
-    name.current?.focus()
   }
   return (
     <>
@@ -222,7 +210,14 @@ export function LoanTerms({ deal, loan, figures, optional = [] }: { deal: Deal; 
       {before && (
         <Warning>
           <p>A new lender has not quoted or approved anything yet, so those answers start over.</p>
-          <button type="button" className="quiet" onClick={sameLender}>
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => {
+              sameLender(before, terms.lender)
+              name.current?.focus()
+            }}
+          >
             It is the same lender, I only fixed the name
           </button>
         </Warning>

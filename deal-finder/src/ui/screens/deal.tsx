@@ -8,7 +8,7 @@ import type { Settings } from '@/data/settings'
 import { addPhotos, removeDeal, removePhoto, useApp } from '@/data/store'
 import { money } from '@/format'
 import { Icon, Marble, Rowhouse } from '../art'
-import { AREA_NAMES, STEP_NAMES, leftOverName } from '../copy'
+import { AREA_NAMES, STEP_NAMES, checksLine, leftOverName } from '../copy'
 import { Explainable, Figure } from '../explain'
 import { Button, Sheet, VerdictBadge, useWidth } from '../parts'
 import { go, toHash } from '../router'
@@ -162,8 +162,8 @@ function stepSummary(deal: Deal, step: StepId, settings: Settings, a: Assessment
       return ok ? `One loan of up to ${money(ok.expected.newLoan)}` : 'Terms entered'
     case 'checks': {
       const open = openFacts(deal).length + (deal.secondKind !== 'none' && deal.lenderPermission !== 'yes' ? 1 : 0)
-      if (open > 0) return `${open} still open`
-      return CHECKS.every((c) => deal.checks[c.id].status === 'clear') ? 'All clear' : 'Ready for an offer'
+      const forClosing = CHECKS.filter((c) => c.when === 'before_closing' && deal.checks[c.id].status !== 'clear').length
+      return checksLine(open, forClosing, a).title
     }
     case 'decision':
       return deal.decision ? (deal.decision.choice === 'pursue' ? 'Going for it' : 'Walked away') : 'Your call'

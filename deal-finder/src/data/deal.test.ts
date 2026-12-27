@@ -6,6 +6,7 @@ import {
   assessDeal,
   changeFunding,
   changeLender,
+  keepLender,
   chooseSource,
   figureOrigin,
   newDeal,
@@ -290,6 +291,21 @@ describe('the asking price', () => {
     expect(applyWhatIf(d, { price: 40_000 }, today).askingPrice).toBe(150_000)
   })
 
+  test('stays when I enter it, go back to my offer and then type my offer', () => {
+    let d = typeFigure(blank(), 'price', 200_000, today, blank().figures.price)
+    d = chooseSource(d, 'price', [], 'asking', today, blank())
+    d = chooseSource(d, 'price', [], 'my_offer', today, blank())
+    d = typeFigure(d, 'price', 120_000, today, d.figures.price)
+    expect(d.askingPrice).toBe(200_000)
+    expect(d.figures.price).toMatchObject({ value: 120_000, source: 'my_offer' })
+  })
+
+  test('is forgotten when my own offer was only marked as it by mistake', () => {
+    const before = setFigure(blank(), 'price', 60_000, 'my_offer', today)
+    const wrong = chooseSource(before, 'price', [], 'asking', today, before)
+    expect(chooseSource(wrong, 'price', [], 'my_offer', today, before).askingPrice).toBeNull()
+  })
+
   test('comes back when I tapped "Asking price" by mistake', () => {
     const asked = setFigure(blank(), 'price', 200_000, 'asking', today)
     const before = typeFigure(asked, 'price', 60_000, today, asked.figures.price)
@@ -388,12 +404,29 @@ describe('a different lender', () => {
     expect(d.lenderPermission).toBe('yes')
   })
 
+  test('is not assumed when I put the old name back', () => {
+    const before = approved()
+    const typo = changeLender(before, 'first', 'A lenderx', later)
+    expect(keepLender(typo, before, 'first', 'A lender')).toEqual(before)
+    // Terms I changed in between are not this lender's quote.
+    const changed = typeFigure(typo, 'firstRate', 0.13, later, typo.figures.firstRate)
+    const back = keepLender(changed, before, 'first', 'A lender')
+    expect(back.loans.first).toEqual({ lender: 'A lender', status: 'unverified', date: later })
+    expect(back.lenderPermission).toBe('yes')
+    expect(back.checks).toEqual(before.checks)
+  })
+
   test('is not assumed when I name a lender for the first time', () => {
     const d = approved()
     const unnamed = { ...d, loans: { ...d.loans, first: { ...d.loans.first, lender: '' } } }
     const named = changeLender(unnamed, 'first', 'HardCo', today)
     expect(named.loans.first).toEqual({ ...d.loans.first, lender: 'HardCo' })
     expect(named.lenderPermission).toBe('yes')
+    // Terms typed back after that are still the ones this lender quoted.
+    const changed = typeFigure(named, 'firstRate', 0.13, later, unnamed.figures.firstRate, unnamed)
+    expect(changed.loans.first.status).toBe('unverified')
+    const back = typeFigure(changed, 'firstRate', unnamed.figures.firstRate.value, later, unnamed.figures.firstRate, unnamed)
+    expect(back.loans.first).toEqual(named.loans.first)
   })
 })
 

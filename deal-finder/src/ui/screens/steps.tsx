@@ -9,8 +9,9 @@ import { money, number, todayIso } from '@/format'
 import { RESERVE_COSTS_TOO_MUCH, SECOND_KINDS } from '../copy'
 import { FigureInput, LoanTerms, RangeInput } from '../figure-input'
 import { Flow, type Question } from '../flow'
-import { Choices } from '../parts'
+import { Choices, NumberField } from '../parts'
 import { go, leaveTo, type Route } from '../router'
+import { missingSentence } from '../verdict'
 
 type FlowStep = Exclude<StepId, 'checks' | 'decision'>
 
@@ -69,16 +70,21 @@ function valueQuestions(deal: Deal): Question[] {
       id: 'price',
       title: 'What would you pay for it?',
       body: (
-        <FigureInput
-          deal={deal}
-          figure="price"
-          big
-          sources={['asking', 'my_offer']}
-          between={
-            deal.askingPrice !== null &&
-            deal.askingPrice !== i.price.value && <p className="answer">The seller asks {money(deal.askingPrice)}</p>
-          }
-        />
+        <>
+          <FigureInput deal={deal} figure="price" big sources={['asking', 'my_offer']} />
+          {i.price.value !== null && i.price.source !== 'asking' && (
+            <div className="rows">
+              <NumberField
+                label="The seller asks"
+                unit="money"
+                max={9_999_999}
+                optional
+                value={deal.askingPrice}
+                onChange={(askingPrice) => updateDeal(deal.id, (d) => ({ ...d, askingPrice: askingPrice || null }))}
+              />
+            </div>
+          )}
+        </>
       ),
       ready: i.price.value !== null && i.price.value > 0,
       skip: LATER,
@@ -361,7 +367,7 @@ function ReserveChoice({ deal, settings }: { deal: Deal; settings: Settings }) {
           )}
         </div>
       ) : (
-        <p className="fine">Your cash needed shows here once the price, rent and renovation cost are in.</p>
+        a.status === 'incomplete' && <p className="fine">Your cash needed shows here later. {missingSentence(a)}</p>
       )}
     </>
   )

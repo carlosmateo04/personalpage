@@ -10,6 +10,8 @@ const disk = vi.hoisted(() => ({
   settings: null as any,
   draft: null as any,
   refuse: new Set<string>(),
+  /** No room for photos, though small records still fit. A save is all or nothing. */
+  full: false,
 }))
 vi.mock('./storage', () => {
   const guarded = (name: string, work: (...args: any[]) => void) => async (...args: any[]) => {
@@ -17,6 +19,7 @@ vi.mock('./storage', () => {
     work(...args)
   }
   const put = ({ settings, draft, deals = [], photos = [], gone }: any) => {
+    if (disk.full && photos.length > 0) throw new Error('no room')
     if (settings) disk.settings = settings
     if (draft !== undefined) disk.draft = draft
     for (const d of deals) disk.deals.set(d.id, d)
@@ -62,6 +65,7 @@ beforeEach(() => {
   disk.settings = null
   disk.draft = null
   disk.refuse.clear()
+  disk.full = false
 })
 
 describe('a save that fails', () => {
@@ -80,6 +84,43 @@ describe('a save that fails', () => {
     await settled()
     expect(store.getState().saving).toBe('ok')
     expect(disk.photos.size).toBe(1)
+  })
+
+  test('because a photo does not fit does not hold back what I type after it', async () => {
+    const store = await open()
+    store.addDeal(demoDeal(80_000, '2026-12-27'))
+    await settled()
+    disk.full = true
+    store.addPhotos('demo80', [jpeg, jpeg])
+    await settled()
+    store.updateDeal('demo80', (d) => ({ ...d, address: '12 New St' }))
+    store.updateSettings((s) => ({ ...s, minMonthlyProfit: 250 }))
+    store.addDeal(demoDeal(150_000, '2026-12-27'))
+    await settled()
+    expect(disk.deals.get('demo80').address).toBe('12 New St')
+    expect(disk.settings.minMonthlyProfit).toBe(250)
+    expect(disk.deals.size).toBe(2)
+    expect(store.getState().saving).toBe('failing')
+
+    // Removing the photos leaves nothing unsaved.
+    for (const id of store.getState().deals.find((d) => d.id === 'demo80')!.photoIds) store.removePhoto('demo80', id)
+    await settled()
+    expect(store.getState().saving).toBe('ok')
+  })
+
+  test('leaves what was typed just before it to be saved with the next change', async () => {
+    const store = await open()
+    store.addDeal(demoDeal(80_000, '2026-12-27'))
+    await settled()
+    disk.refuse.add('save')
+    store.updateDeal('demo80', (d) => ({ ...d, address: '12 New St' }))
+    await settled()
+    disk.refuse.clear()
+    disk.full = true
+    store.addPhotos('demo80', [jpeg])
+    await settled()
+    expect(disk.deals.get('demo80').address).toBe('12 New St')
+    expect(store.getState().saving).toBe('failing')
   })
 
   test('of "Delete everything" does not leave the old houses behind once saving works again', async () => {

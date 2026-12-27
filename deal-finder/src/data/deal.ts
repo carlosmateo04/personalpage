@@ -227,8 +227,8 @@ export function typeFigure(
   const loan = LOAN_OF_FIGURE[key]
   if (!loan) return next
   const terms = deal.loans[loan]
-  if (agreed?.loans[loan].lender === terms.lender && sameTerms(next, agreed, loan))
-    return { ...next, loans: { ...deal.loans, [loan]: agreed.loans[loan] } }
+  if (agreed && ['', terms.lender].includes(agreed.loans[loan].lender.trim()) && sameTerms(next, agreed, loan))
+    return { ...next, loans: { ...deal.loans, [loan]: { ...agreed.loans[loan], lender: terms.lender } } }
   if (terms.status === 'unverified') return next
   return { ...next, loans: { ...deal.loans, [loan]: { ...terms, status: 'unverified', date: today } } }
 }
@@ -266,7 +266,9 @@ export function chooseSource(
     figures[other] =
       LISTS.includes(source) && (kept.value === null || WEAK.includes(kept.source)) ? { value: kept.value, source, date: today } : kept
   }
-  const askingPrice = key === 'price' ? opened.askingPrice : deal.askingPrice
+  // Only a number that was here before can have been marked as the asking price by mistake.
+  const typed = deal.figures[key].value !== opened.figures[key].value
+  const askingPrice = key !== 'price' || (typed && opened.askingPrice === null) ? deal.askingPrice : opened.askingPrice
   return setFigure({ ...deal, figures, askingPrice }, key, deal.figures[key].value, source, today)
 }
 
@@ -320,6 +322,17 @@ export function changeLender(deal: Deal, loan: LoanId, lender: string, today: st
     lenderPermission: loan === 'refinance' ? deal.lenderPermission : 'not_confirmed',
     loans: { ...deal.loans, [loan]: { lender, status: 'unverified', date: today } },
     checks: askAgain(deal, loan === 'first' ? ['lender_approval'] : ['refinance_lender', 'lender_approval'], today),
+  }
+}
+
+/** The name on a loan was only corrected: the deal gets back what this lender said `before`. */
+export function keepLender(deal: Deal, before: Deal, loan: LoanId, lender: string): Deal {
+  const quote = sameTerms(deal, before, loan) ? before.loans[loan] : deal.loans[loan]
+  return {
+    ...deal,
+    lenderPermission: before.lenderPermission,
+    checks: before.checks,
+    loans: { ...deal.loans, [loan]: { ...quote, lender } },
   }
 }
 
