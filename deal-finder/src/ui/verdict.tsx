@@ -4,7 +4,7 @@ import { evaluatePlan, stressed, type Assessment, type CompleteAssessment, type 
 import type { CheckId } from '@/data/checks'
 import type { Deal } from '@/data/deal'
 import { money } from '@/format'
-import { CHECK_TEXT, FAILURES, INPUT_NAMES, PERMISSION_NAMES, STRESS_NOTES, VERDICTS } from './copy'
+import { CHECK_TEXT, INPUT_NAMES, PERMISSION_NAMES, STRESS_NOTES, VERDICTS, passLine } from './copy'
 import { Icon } from './art'
 import { Figure, type Scenario } from './explain'
 import { toHash } from './router'
@@ -37,8 +37,7 @@ export function verdictSentence(a: CompleteAssessment): string {
       return a.open.length === 0 ? ask : `${ask} Then ${facts} to confirm.`
     }
     case 'pass':
-      if (a.failures.includes('lender_forbids_second')) return FAILURES.lender_forbids_second
-      return inputs.secondKind === 'none' ? 'No realistic price makes this work without a second loan.' : VERDICTS.pass.line
+      return passLine(a)
     case 'go':
       return VERDICTS.go.line
   }
@@ -125,6 +124,7 @@ export function LenderAllows({ deal }: { deal: Deal }) {
 export function priceLine(deal: Deal): string {
   const { value } = deal.figures.price
   if (!value) return 'No price yet'
-  if (!deal.askingPrice || deal.askingPrice === value) return `Price ${money(value)}`
+  if (deal.askingPrice === value) return `Price ${money(value)}`
+  if (!deal.askingPrice) return `My offer ${money(value)}, asking price not known`
   return `My offer ${money(value)}, asking ${money(deal.askingPrice)}`
 }

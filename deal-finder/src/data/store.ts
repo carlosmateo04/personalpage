@@ -3,6 +3,7 @@ import type { Photo, Saved } from './backup'
 import type { Deal } from './deal'
 import { defaultSettings, type Settings } from './settings'
 import * as storage from './storage'
+import type { Draft } from './storage'
 
 export interface AppState {
   /** `closed` means the saved data could not be opened, which is not the same as having none. */
@@ -10,6 +11,7 @@ export interface AppState {
   settings: Settings
   deals: Deal[]
   photos: Record<string, Photo>
+  draft: Draft | null
   /** `failing`: something on screen is not saved yet. `off`: I chose to go on without saving. */
   saving: 'ok' | 'failing' | 'off'
   unreadable: number
@@ -20,6 +22,7 @@ const initial: AppState = {
   settings: defaultSettings(),
   deals: [],
   photos: {},
+  draft: null,
   saving: 'ok',
   unreadable: 0,
 }
@@ -36,34 +39,62 @@ function set(change: Partial<AppState>) {
 
 let unfinished = 0
 let writes = 0
-let failures = 0
-/** After a failed "replace everything", old records are still on disk and must go before all is well. */
-let mustReplace = false
-/** Everything removed since the app opened, in case a removal has to be finished later. */
-const removed = { deals: new Set<string>(), photos: new Set<string>() }
+
+/** What a change touched. Only names are kept, so a late save always writes what is on screen by then. */
+interface Touched {
+  settings: boolean
+  draft: boolean
+  deals: Set<string>
+  photos: Set<string>
+  /** Everything was replaced, so old records must go before all is well. */
+  everything: boolean
+}
+const nothing = (): Touched => ({ settings: false, draft: false, deals: new Set(), photos: new Set(), everything: false })
+const isNothing = (t: Touched) => !t.settings && !t.draft && !t.everything && t.deals.size + t.photos.size === 0
+const both = (a: Touched, b: Partial<Touched>): Touched => ({
+  settings: a.settings || !!b.settings,
+  draft: a.draft || !!b.draft,
+  deals: new Set([...a.deals, ...(b.deals ?? [])]),
+  photos: new Set([...a.photos, ...(b.photos ?? [])]),
+  everything: a.everything || !!b.everything,
+})
+let unsaved = nothing()
+
+/** A touched record that is still on screen is written. One that is not was removed. */
+function changesIn(t: Touched): storage.Changes {
+  const deals = state.deals.filter((d) => t.deals.has(d.id))
+  const photos = [...t.photos].flatMap((id) => state.photos[id] ?? [])
+  const gone = (ids: Set<string>, kept: { id: string }[]) => [...ids].filter((id) => !kept.some((k) => k.id === id))
+  return {
+    ...(t.settings && { settings: state.settings }),
+    ...(t.draft && { draft: state.draft }),
+    deals,
+    photos,
+    gone: { deals: gone(t.deals, deals), photos: gone(t.photos, photos) },
+  }
+}
 
 /**
- * Changes show at once and are saved after. A failed save is shown to the person, never swallowed,
- * and the warning stays until everything on screen has really been saved. Tells whether this one was.
+ * Changes show at once and are saved after. A failed save is shown to the person, never swallowed, and
+ * each later save tries again to write what is still missing. Tells whether all of it is saved now.
  */
-async function persist(write: () => Promise<void>, replaces = false): Promise<boolean> {
+async function persist(touched: Partial<Touched>): Promise<boolean> {
   if (state.saving === 'off') return false
+  const now = both(unsaved, touched)
+  unsaved = nothing()
   unfinished++
   writes++
   try {
-    await write()
-    if (replaces) mustReplace = false
-    if (state.saving === 'failing') {
-      const before = failures
-      await (mustReplace ? storage.replaceAll(savedData()) : storage.saveAll(savedData(), removed))
-      mustReplace = false
-      if (failures === before) set({ saving: 'ok' })
-    }
+    await (now.everything ? storage.replaceAll({ ...savedData(), draft: state.draft }) : storage.save(changesIn(now)))
     otherTabs?.postMessage('saved')
+    if (state.saving === 'failing' && isNothing(unsaved)) {
+      set({ saving: 'ok' })
+      // Other tabs may have saved changes that were not shown here in the meantime.
+      queueMicrotask(() => void refresh())
+    }
     return true
   } catch {
-    failures++
-    if (replaces) mustReplace = true
+    unsaved = both(unsaved, now)
     set({ saving: 'failing' })
     return false
   } finally {
@@ -94,8 +125,8 @@ export async function refresh() {
   if (loaded && quiet() && writes === before) show(loaded)
 }
 
-function show({ settings, deals, photos, unreadable }: storage.Loaded) {
-  set({ phase: 'ready', settings, deals, photos: Object.fromEntries(photos.map((p) => [p.id, p])), unreadable })
+function show({ settings, deals, photos, draft, unreadable }: storage.Loaded) {
+  set({ phase: 'ready', settings, deals, draft, photos: Object.fromEntries(photos.map((p) => [p.id, p])), unreadable })
 }
 
 export const getState = () => state
@@ -138,14 +169,26 @@ export function newId(): string {
 }
 
 export function updateSettings(change: (s: Settings) => Settings) {
-  const settings = change(state.settings)
-  set({ settings })
-  void persist(() => storage.saveSettings(settings))
+  set({ settings: change(state.settings) })
+  void persist({ settings: true })
+}
+
+export const NEW_HOUSE: Draft = { address: '', area: 'baltimore_city', price: null, link: '', photos: [] }
+
+export function updateDraft(change: Partial<Draft> | ((d: Draft) => Partial<Draft>)) {
+  const before = state.draft ?? NEW_HOUSE
+  set({ draft: { ...before, ...(typeof change === 'function' ? change(before) : change) } })
+  void persist({ draft: true })
+}
+
+export function clearDraft() {
+  set({ draft: null })
+  void persist({ draft: true })
 }
 
 export function addDeal(deal: Deal) {
   set({ deals: [deal, ...state.deals.filter((d) => d.id !== deal.id)] })
-  void persist(() => storage.saveDeal(deal))
+  void persist({ deals: new Set([deal.id]) })
 }
 
 export function updateDeal(id: string, change: (d: Deal) => Deal) {
@@ -154,18 +197,14 @@ export function updateDeal(id: string, change: (d: Deal) => Deal) {
   const after = change(before)
   if (after === before) return
   set({ deals: state.deals.map((d) => (d.id === id ? after : d)) })
-  void persist(() => storage.saveDeal(after))
+  void persist({ deals: new Set([id]) })
 }
 
 export function removeDeal(deal: Deal) {
   const photos = { ...state.photos }
-  removed.deals.add(deal.id)
-  for (const id of deal.photoIds) {
-    removed.photos.add(id)
-    delete photos[id]
-  }
+  for (const id of deal.photoIds) delete photos[id]
   set({ deals: state.deals.filter((d) => d.id !== deal.id), photos })
-  void persist(() => storage.deleteDeal(deal))
+  void persist({ deals: new Set([deal.id]), photos: new Set(deal.photoIds) })
 }
 
 export function addPhotos(dealId: string, dataUrls: string[]) {
@@ -177,17 +216,16 @@ export function addPhotos(dealId: string, dataUrls: string[]) {
     deals: state.deals.map((d) => (d.id === dealId ? after : d)),
     photos: { ...state.photos, ...Object.fromEntries(added.map((p) => [p.id, p])) },
   })
-  void persist(() => storage.savePhotos(added, after))
+  void persist({ deals: new Set([dealId]), photos: new Set(added.map((p) => p.id)) })
 }
 
 export function removePhoto(dealId: string, photoId: string) {
   const deal = state.deals.find((d) => d.id === dealId)
   if (!deal) return
-  removed.photos.add(photoId)
   const after = { ...deal, photoIds: deal.photoIds.filter((id) => id !== photoId) }
   const { [photoId]: _gone, ...photos } = state.photos
   set({ deals: state.deals.map((d) => (d.id === dealId ? after : d)), photos })
-  void persist(() => storage.deletePhoto(photoId, after))
+  void persist({ deals: new Set([dealId]), photos: new Set([photoId]) })
 }
 
 export function savedData(): Saved {
@@ -200,12 +238,13 @@ export function restore(saved: Saved): Promise<boolean> {
     settings: saved.settings,
     deals: saved.deals,
     photos: Object.fromEntries(saved.photos.map((p) => [p.id, p])),
+    draft: null,
     unreadable: 0,
   })
-  return persist(() => storage.replaceAll(saved), true)
+  return persist({ everything: true })
 }
 
 export function eraseEverything() {
-  set({ settings: defaultSettings(), deals: [], photos: {}, unreadable: 0 })
-  void persist(() => storage.replaceAll(null), true)
+  set({ settings: defaultSettings(), deals: [], photos: {}, draft: null, unreadable: 0 })
+  void persist({ everything: true })
 }

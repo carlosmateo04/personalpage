@@ -1,5 +1,5 @@
 import { forgetLostPhotos, readDeal, readPhoto, readSettings, type Photo, type Saved } from './backup'
-import type { Deal } from './deal'
+import type { Area, Deal } from './deal'
 import { defaultSettings, type Settings } from './settings'
 
 /** Everything lives in this browser's IndexedDB until the app gets its shared database in a later phase. */
@@ -54,22 +54,37 @@ async function write(change: (tx: IDBTransaction) => void, stores: readonly Stor
   })
 }
 
-async function readAll(name: StoreName): Promise<unknown[]> {
+async function read<T>(name: StoreName, ask: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const tx = await begin([name], 'readonly')
   return new Promise((resolve, reject) => {
-    const request = tx.objectStore(name).getAll()
+    const request = ask(tx.objectStore(name))
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })
 }
 
+/** A house that is being typed in and not added yet. */
+export interface Draft {
+  address: string
+  area: Area
+  price: number | null
+  link: string
+  photos: string[]
+}
+
 export interface Loaded extends Saved {
+  draft: Draft | null
   /** Records that could not be read. They stay in storage and are reported, not dropped in silence. */
   unreadable: number
 }
 
 export async function loadAll(): Promise<Loaded> {
-  const [settings, deals, photos] = await Promise.all(STORES.map(readAll))
+  const [settings, draft, deals, photos] = await Promise.all([
+    read<unknown>('settings', (s) => s.get('me')),
+    read<Draft | undefined>('settings', (s) => s.get('draft')),
+    read<unknown[]>('deals', (s) => s.getAll()),
+    read<unknown[]>('photos', (s) => s.getAll()),
+  ])
   let unreadable = 0
   const readEach = <T>(rows: unknown[], read: (row: unknown) => T): T[] =>
     rows.flatMap((row) => {
@@ -80,48 +95,42 @@ export async function loadAll(): Promise<Loaded> {
         return []
       }
     })
-  const readable = readEach(photos ?? [], readPhoto)
+  const readable = readEach(photos, readPhoto)
   return {
-    settings: readEach(settings ?? [], readSettings)[0] ?? defaultSettings(),
-    deals: forgetLostPhotos(readEach(deals ?? [], readDeal), readable),
+    settings: readEach(settings === undefined ? [] : [settings], readSettings)[0] ?? defaultSettings(),
+    draft: draft ?? null,
+    deals: forgetLostPhotos(readEach(deals, readDeal), readable),
     photos: readable,
     // Counted while reading the three lists above.
     unreadable,
   }
 }
 
-export const saveSettings = (s: Settings) => write((tx) => tx.objectStore('settings').put(s, 'me'), ['settings'])
-export const saveDeal = (d: Deal) => write((tx) => tx.objectStore('deals').put(d), ['deals'])
-export const savePhotos = (photos: Photo[], deal: Deal) =>
-  write((tx) => {
-    for (const p of photos) tx.objectStore('photos').put(p)
-    tx.objectStore('deals').put(deal)
-  }, ['photos', 'deals'])
-export const deletePhoto = (photoId: string, deal: Deal) =>
-  write((tx) => {
-    tx.objectStore('photos').delete(photoId)
-    tx.objectStore('deals').put(deal)
-  }, ['photos', 'deals'])
-export const deleteDeal = (d: Deal) =>
-  write((tx) => {
-    tx.objectStore('deals').delete(d.id)
-    for (const id of d.photoIds) tx.objectStore('photos').delete(id)
-  }, ['deals', 'photos'])
-
-function putAll(tx: IDBTransaction, saved: Saved) {
-  tx.objectStore('settings').put(saved.settings, 'me')
-  for (const d of saved.deals) tx.objectStore('deals').put(d)
-  for (const p of saved.photos) tx.objectStore('photos').put(p)
+/** What one save writes. A key that is absent stays as it is on this device. */
+export interface Changes {
+  settings?: Settings
+  deals?: Deal[]
+  photos?: Photo[]
+  /** `null` means no house is being added. */
+  draft?: Draft | null
+  gone?: { deals: string[]; photos: string[] }
 }
-/** Saves everything and finishes removals. Records that could not be read stay where they are. */
-export const saveAll = (saved: Saved, gone: { deals: Iterable<string>; photos: Iterable<string> }) =>
-  write((tx) => {
-    for (const id of gone.deals) tx.objectStore('deals').delete(id)
-    for (const id of gone.photos) tx.objectStore('photos').delete(id)
-    putAll(tx, saved)
-  })
-export const replaceAll = (saved: Saved | null) =>
+
+const put = (tx: IDBTransaction, { settings, deals = [], photos = [], draft, gone }: Changes) => {
+  if (settings) tx.objectStore('settings').put(settings, 'me')
+  if (draft === null) tx.objectStore('settings').delete('draft')
+  else if (draft) tx.objectStore('settings').put(draft, 'draft')
+  for (const d of deals) tx.objectStore('deals').put(d)
+  for (const p of photos) tx.objectStore('photos').put(p)
+  for (const id of gone?.deals ?? []) tx.objectStore('deals').delete(id)
+  for (const id of gone?.photos ?? []) tx.objectStore('photos').delete(id)
+}
+
+/** Saves all of it or none of it. Records that could not be read stay where they are. */
+export const save = (changes: Changes) => write((tx) => put(tx, changes))
+
+export const replaceAll = (saved: Changes) =>
   write((tx) => {
     for (const name of STORES) tx.objectStore(name).clear()
-    if (saved) putAll(tx, saved)
+    put(tx, saved)
   })

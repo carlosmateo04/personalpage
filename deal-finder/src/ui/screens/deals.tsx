@@ -1,21 +1,21 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Assessment, Verdict } from '@/engine'
 import { STEPS, assessDeal, newDeal, setFigure, stepDone, type Area, type Deal } from '@/data/deal'
 import { demoDeal } from '@/data/demo'
 import type { Settings } from '@/data/settings'
-import { addDeal, addPhotos, newId, useApp } from '@/data/store'
+import type { Draft } from '@/data/storage'
+import { NEW_HOUSE, addDeal, addPhotos, clearDraft, newId, updateDraft, useApp } from '@/data/store'
 import { money, todayIso, webLink } from '@/format'
 import { Icon, Marble, Rowhouse } from '../art'
 import { APP_NAME, AREA_NAMES, STEP_NAMES, paysOffName } from '../copy'
-import { Button, Chips, NumberField, VerdictBadge } from '../parts'
+import { Button, Chips, IconButton, NumberField, VerdictBadge } from '../parts'
 import { shrinkPhoto } from '../photos'
 import { go, leaveTo, toHash } from '../router'
 import { missingSentence, priceLine } from '../verdict'
 import { Flow } from '../flow'
 
-const DRAFT = 'house-being-added'
 const ORDER: Record<Verdict, number> = { go: 0, check_first: 1, negotiate: 2, pass: 4 }
 
 export function DealsScreen() {
@@ -127,66 +127,31 @@ function NoPhoto() {
   )
 }
 
-interface Draft {
-  address: string
-  area: Area
-  price: number | null
-  link: string
-  photos: string[]
-}
-const EMPTY: Draft = { address: '', area: 'baltimore_city', price: null, link: '', photos: [] }
-
-/** A phone may reload the page while the camera is open, so a house being added survives that. */
-function useDraft() {
-  const [draft, setDraft] = useState<Draft>(() => {
-    try {
-      return { ...EMPTY, ...JSON.parse(sessionStorage.getItem(DRAFT) ?? '{}') }
-    } catch {
-      return EMPTY
-    }
-  })
-  useEffect(() => {
-    for (const kept of [draft, { ...draft, photos: [] }])
-      try {
-        return sessionStorage.setItem(DRAFT, JSON.stringify(kept))
-      } catch {
-        // No room for the photos, or no storage at all. Try the words alone, then leave it.
-      }
-  }, [draft])
-  return [draft, setDraft] as const
-}
-
 export function AddDealScreen() {
-  const { settings } = useApp()
-  const [draft, setDraft] = useDraft()
+  const { settings, draft: saved } = useApp()
   const [busy, setBusy] = useState(false)
-  const { address, area, price, link, photos } = draft
-  const set = (change: Partial<Draft>) => setDraft((before) => ({ ...before, ...change }))
-  const leave = () => {
-    try {
-      sessionStorage.removeItem(DRAFT)
-    } catch {
-      // Nothing was kept.
-    }
-  }
+  /** Kept on screen for the moment between adding the house and leaving. */
+  const [added, setAdded] = useState<Draft | null>(null)
+  const { address, area, price, link, photos } = added ?? saved ?? NEW_HOUSE
+  /** A house I began earlier, perhaps another one than I am adding now. */
+  const [earlier, setEarlier] = useState(saved !== null)
+  const addressBox = useRef<HTMLInputElement>(null)
   const safeLink = webLink(link)
 
   const save = () => {
     const today = todayIso()
     let deal = newDeal({ id: newId(), address: address.trim(), area, link: safeLink }, settings, today)
     if (price !== null) deal = setFigure(deal, 'price', price, 'asking', today)
+    setAdded({ address, area, price, link, photos })
     addDeal(deal)
     addPhotos(deal.id, photos)
-    leave()
+    clearDraft()
     leaveTo({ screen: 'deal', id: deal.id })
   }
 
   return (
     <Flow
-      onExit={() => {
-        leave()
-        go({ screen: 'deals' })
-      }}
+      onExit={() => leaveTo(null)}
       onDone={save}
       doneLabel="Add this house"
       questions={[
@@ -195,25 +160,42 @@ export function AddDealScreen() {
           title: 'Where is the house?',
           body: (
             <>
+              {earlier && (
+                <div className="answer">
+                  <p>You started adding this house earlier.</p>
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={() => {
+                      clearDraft()
+                      setEarlier(false)
+                      addressBox.current?.focus()
+                    }}
+                  >
+                    Start with a new house
+                  </button>
+                </div>
+              )}
               <label className="field-text">
                 Address
                 <input
+                  ref={addressBox}
                   value={address}
                   maxLength={120}
                   autoComplete="off"
                   placeholder="Street and number"
-                  onChange={(e) => set({ address: e.target.value })}
+                  onChange={(e) => updateDraft({ address: e.target.value })}
                 />
               </label>
               <Chips
                 label="Area"
                 options={(Object.keys(AREA_NAMES) as Area[]).map((id) => ({ id, name: AREA_NAMES[id] }))}
                 value={area}
-                onChange={(id) => set({ area: id })}
+                onChange={(id) => updateDraft({ area: id })}
               />
               <label className="field-text">
                 Listing link <span className="tag">optional</span>
-                <input value={link} inputMode="url" autoComplete="off" onChange={(e) => set({ link: e.target.value })} />
+                <input value={link} inputMode="url" autoComplete="off" onChange={(e) => updateDraft({ link: e.target.value })} />
               </label>
               {link.trim() !== '' && !safeLink && (
                 <p className="warn">That does not look like a web address. It will not be saved.</p>
@@ -225,7 +207,7 @@ export function AddDealScreen() {
         {
           id: 'price',
           title: 'What is the asking price?',
-          body: <NumberField label="Asking price" unit="money" max={9_999_999} value={price} onChange={(value) => set({ price: value })} big />,
+          body: <NumberField label="Asking price" unit="money" max={9_999_999} value={price} onChange={(value) => updateDraft({ price: value })} big />,
           ready: price !== null && price > 0,
           skip: "I don't know yet",
         },
@@ -234,11 +216,29 @@ export function AddDealScreen() {
           title: 'Do you have photos?',
           hint: 'A house without photos can be tested, but it cannot reach Go.',
           body: (
-            <PhotoPicker
-              count={photos.length}
-              onBusy={setBusy}
-              onAdd={(added) => setDraft((before) => ({ ...before, photos: [...before.photos, ...added] }))}
-            />
+            <>
+              <PhotoPicker
+                count={photos.length}
+                onBusy={setBusy}
+                onAdd={(more) => updateDraft((d) => ({ photos: [...d.photos, ...more] }))}
+              />
+              <ul className="draft-photos">
+                {photos.map((photo, i) => (
+                  <li key={photo.slice(-80) + i}>
+                    <img src={photo} alt={`Photo ${i + 1}`} />
+                    <IconButton
+                      name="close"
+                      label={`Remove photo ${i + 1}`}
+                      onClick={() => {
+                        updateDraft((d) => ({ photos: d.photos.filter((_, at) => at !== i) }))
+                        // The button is gone with its photo, so the focus goes to the question.
+                        document.querySelector('h1')?.focus()
+                      }}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </>
           ),
           ready: !busy,
         },

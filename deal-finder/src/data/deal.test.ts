@@ -6,6 +6,7 @@ import {
   assessDeal,
   changeFunding,
   changeLender,
+  chooseSource,
   figureOrigin,
   newDeal,
   openFacts,
@@ -15,11 +16,13 @@ import {
   toDraftInputs,
   typeFigure,
   type Deal,
+  type SourceId,
 } from './deal'
 import { demoDeal } from './demo'
 import { defaultSettings } from './settings'
 
 const today = '2026-12-27'
+const later = '2027-01-15'
 const settings = defaultSettings()
 const blank = () => newDeal({ id: 'abc', address: '1 Test St', area: 'baltimore_city' }, settings, today)
 
@@ -226,7 +229,6 @@ describe('what-if sliders', () => {
 })
 
 describe('typing over a number', () => {
-  const later = '2027-01-15'
 
   test('a confirmed source does not carry over to the new number', () => {
     const before = confirmed()
@@ -261,6 +263,18 @@ describe('typing over a number', () => {
     expect(d.loans.first).toEqual(before.loans.first)
   })
 
+  test('typing a loan term back brings the quote back, unless the lender or another term changed', () => {
+    const agreed = confirmed()
+    const type = (d: Deal, key: 'refiRate' | 'refiMaxLtv', value: number) =>
+      typeFigure(d, key, value, later, agreed.figures[key], agreed)
+    const changed = type(agreed, 'refiRate', 0.08)
+    expect(changed.loans.refinance.status).toBe('unverified')
+    expect(type(changed, 'refiRate', 0.07).loans).toEqual(agreed.loans)
+    expect(type(type(changed, 'refiMaxLtv', 0.7), 'refiRate', 0.07).loans.refinance.status).toBe('unverified')
+    const elsewhere = changeLender(changed, 'refinance', 'NewBank', later)
+    expect(type(elsewhere, 'refiRate', 0.07).loans.refinance.status).toBe('unverified')
+  })
+
   test('the same number changes nothing', () => {
     const before = confirmed()
     expect(typeFigure(before, 'refiRate', 0.07, later, before.figures.refiRate)).toBe(before)
@@ -274,6 +288,16 @@ describe('the asking price', () => {
     expect(d.figures.price).toEqual({ value: 44_000, source: 'my_offer', date: today })
     expect(d.askingPrice).toBe(150_000)
     expect(applyWhatIf(d, { price: 40_000 }, today).askingPrice).toBe(150_000)
+  })
+
+  test('comes back when I tapped "Asking price" by mistake', () => {
+    const asked = setFigure(blank(), 'price', 200_000, 'asking', today)
+    const before = typeFigure(asked, 'price', 60_000, today, asked.figures.price)
+    const wrong = chooseSource(before, 'price', [], 'asking', later, before)
+    expect(wrong.askingPrice).toBe(60_000)
+    const fixed = chooseSource(wrong, 'price', [], 'my_offer', later, before)
+    expect(fixed.askingPrice).toBe(200_000)
+    expect(fixed.figures.price).toMatchObject({ value: 60_000, source: 'my_offer' })
   })
 
   test('sets the floor for a realistic offer', () => {
@@ -318,6 +342,14 @@ describe('changing where the down payment comes from', () => {
     before.checks = { ...before.checks, lender_approval: { status: 'problem', note: 'Refused in writing', date: today } }
     const d = changeFunding(before, { secondKind: 'seller' }, today)
     expect(d.checks.lender_approval).toEqual(before.checks.lender_approval)
+  })
+
+  test('without a second loan there is nobody to ask again about what it covers', () => {
+    const before = { ...confirmed(), secondKind: 'none' as const, secondHoldsReserve: true }
+    before.checks = { ...before.checks, lender_approval: { status: 'clear', note: '', date: today } }
+    const d = applyWhatIf(before, { price: 70_000, secondKind: 'none', secondHoldsReserve: false }, today)
+    expect(d.figures.price.value).toBe(70_000)
+    expect(d.checks).toEqual(before.checks)
   })
 
   test('asks the lenders again when the second loan starts to cover the monthly payments', () => {
@@ -365,12 +397,59 @@ describe('a different lender', () => {
   })
 })
 
+describe('where a range of figures comes from', () => {
+  const others = ['arvLow', 'arvHigh'] as const
+  const range = (low: SourceId) => {
+    const d = setFigure(setFigure(confirmed(), 'arvMiddle', 290_000, 'guess', today), 'arvLow', 270_000, low, today)
+    return setFigure(d, 'arvHigh', null, 'default', today)
+  }
+
+  test('a list of sales covers the low and high figure too', () => {
+    const before = range('guess')
+    const d = chooseSource(before, 'arvMiddle', others, 'renovated_sales', later, before)
+    expect(d.figures.arvLow).toEqual({ value: 270_000, source: 'renovated_sales', date: later })
+    // A high figure typed next comes from the same list.
+    expect(typeFigure(d, 'arvHigh', 310_000, later, d.figures.arvHigh).figures.arvHigh.source).toBe('renovated_sales')
+  })
+
+  test('correcting it back to a guess turns none of them into sales', () => {
+    const before = range('guess')
+    const wrong = chooseSource(before, 'arvMiddle', others, 'renovated_sales', later, before)
+    expect(chooseSource(wrong, 'arvMiddle', others, 'guess', later, before).figures).toEqual({
+      ...before.figures,
+      arvMiddle: { value: 290_000, source: 'guess', date: later },
+    })
+    // The same on a later visit, when the list was already saved.
+    expect(chooseSource(wrong, 'arvMiddle', others, 'guess', later, wrong).figures.arvLow.source).toBe('guess')
+  })
+
+  test('never replaces a better source', () => {
+    const before = range('appraisal')
+    const d = chooseSource(before, 'arvMiddle', others, 'renovated_sales', later, before)
+    expect(d.figures.arvLow).toEqual(before.figures.arvLow)
+  })
+
+  test('a number typed after the list was chosen is a guess once the list is gone', () => {
+    const before = range('guess')
+    let d = chooseSource(before, 'arvMiddle', others, 'renovated_sales', later, before)
+    d = typeFigure(d, 'arvHigh', 310_000, later, d.figures.arvHigh)
+    expect(chooseSource(d, 'arvMiddle', others, 'agent', later, before).figures.arvHigh.source).toBe('guess')
+  })
+})
+
 describe('planning numbers I chose myself', () => {
   test('are named next to the starting number they replaced', () => {
     const d = typeFigure(confirmed(), 'vacancyPct', 0.05, today, confirmed().figures.vacancyPct)
     expect(openFacts(d)).toEqual([])
     expect(ownAssumptions(d, settings)).toEqual([{ figure: 'vacancyPct', value: 0.05, usual: 0.08 }])
     expect(ownAssumptions(confirmed(), settings)).toEqual([])
+  })
+
+  test('are the ones I changed on this house, whatever my starting numbers are now', () => {
+    const now = { ...settings, defaults: { ...settings.defaults, vacancyPct: 0.05 } }
+    expect(ownAssumptions(confirmed(), now)).toEqual([])
+    const d = typeFigure(confirmed(), 'vacancyPct', 0.05, today, confirmed().figures.vacancyPct)
+    expect(ownAssumptions(d, now)).toEqual([{ figure: 'vacancyPct', value: 0.05, usual: 0.05 }])
   })
 })
 

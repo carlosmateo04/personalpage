@@ -34,35 +34,50 @@ self.addEventListener('fetch', (event) => {
   }
 })
 
-/** The newest page, or the saved one when the connection is missing, broken or too slow. */
+/**
+ * The newest page once all its files are here too, or the saved one when that takes too long or fails.
+ * A page that comes too late to be shown is still saved for next time.
+ */
 async function openPage(event) {
-  let saving
-  const fresh = fetch(event.request).then((response) => {
-    if (response.status >= 500) throw new Error(`The page answered ${response.status}`)
-    // A page that could not be saved whole keeps the last whole one.
-    saving = savePage(response.clone()).catch(() => {})
+  const fresh = fetch(event.request)
+  const whole = fresh.then(async (response) => {
+    await savePage(response.clone())
     return response
   })
-  // A page that comes too late to be shown is still saved for next time.
-  event.waitUntil(fresh.then(() => saving, () => {}))
+  event.waitUntil(whole.catch(() => {}))
   const saved = await caches.match('/')
   if (!saved) return fresh
   const tooSlow = new Promise((resolve) => setTimeout(resolve, SLOW_MS, saved))
-  return Promise.race([fresh.catch(() => saved), tooSlow])
+  // A full phone must not keep an old version forever, so then the newest page is used without saving it.
+  return Promise.race([whole.catch((e) => (e?.name === 'QuotaExceededError' ? fresh : saved)), tooSlow])
 }
 
 /** Saves a page together with every file it needs, and only then replaces the one saved before. */
 async function savePage(response) {
   if (!response.ok) throw new Error(`The page answered ${response.status}`)
   const cache = await caches.open(CACHE)
-  const needed = builtFiles(await response.clone().text(), location.origin)
-  await saveFiles(cache, needed)
-  for (const file of needed.filter((f) => f.endsWith('.css')))
-    needed.push(...builtFiles(await (await cache.match(file)).text(), file))
-  await saveFiles(cache, needed)
+  const text = await response.clone().text()
+  const before = await cache.match('/')
+  const needed = await saveFilesOf(cache, text)
+  // The version saved before may still be opening, so its files stay until the next one.
+  const keep = new Set([...needed, ...(before ? await filesOf(cache, await before.clone().text()) : [])])
   await cache.put('/', response)
-  // Files of older versions are never asked for again.
-  for (const { url } of await cache.keys()) if (url.includes(BUILT) && !needed.includes(url)) await cache.delete(url)
+  for (const { url } of await cache.keys()) if (url.includes(BUILT) && !keep.has(url)) await cache.delete(url)
+}
+
+async function saveFilesOf(cache, page) {
+  await saveFiles(cache, builtFiles(page, location.origin))
+  const files = await filesOf(cache, page)
+  await saveFiles(cache, files)
+  return files
+}
+
+/** Every built file a page needs, with those its saved stylesheets name. */
+async function filesOf(cache, page) {
+  const files = builtFiles(page, location.origin)
+  for (const file of files.filter((f) => f.endsWith('.css')))
+    files.push(...builtFiles((await (await cache.match(file))?.text()) ?? '', file))
+  return files
 }
 
 async function saveFiles(cache, files) {

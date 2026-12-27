@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Button, IconButton } from './parts'
-import { showQuestion, useQuestion } from './router'
+import { returnToQuestion, showQuestion, useQuestion } from './router'
 
 export interface Question {
   id: string
@@ -50,7 +50,7 @@ export function Flow({
   // Otherwise answering the question in the way would jump straight to the one in the address.
   const stray = inAddress > index && leavingFrom.current === null
   useEffect(() => {
-    if (stray) showQuestion(index, 'replace')
+    if (stray) returnToQuestion(index)
   }, [stray, index])
 
   const back = () => (inAddress === index ? window.history.back() : showQuestion(index - 1))

@@ -5,7 +5,7 @@ import { continueWithoutSaving, start, useApp } from '@/data/store'
 import { Icon, Marble } from './art'
 import { APP_NAME } from './copy'
 import { Button } from './parts'
-import { go, toHash, useRoute } from './router'
+import { go, startsAt, toHash, useRoute } from './router'
 import { ChecksScreen } from './screens/checks'
 import { DealScreen } from './screens/deal'
 import { AddDealScreen, DealsScreen } from './screens/deals'
@@ -27,7 +27,7 @@ export function App() {
     else document.documentElement.setAttribute('data-app-theme', settings.theme)
   }, [phase, settings.theme])
 
-  // A new screen starts at the top, and screen readers start at its heading.
+  // A new screen starts at the top, one I return to where I left it, and screen readers at its heading.
   const photos = route.screen === 'deal' && route.part === 'photos'
   const place = [toHash(route), phase, settings.setupDone, deals.length === 0].join()
   const shown = useRef(place)
@@ -37,7 +37,7 @@ export function App() {
     const part = photos ? document.getElementById('photos') : null
     const start = part ?? document.querySelector<HTMLElement>('h1')
     if (part) part.scrollIntoView()
-    else window.scrollTo(0, 0)
+    else window.scrollTo(0, startsAt())
     if (!start) return
     start.tabIndex = -1
     start.focus({ preventScroll: true })
@@ -69,8 +69,8 @@ export function App() {
     <div className={`app ${tabs ? 'has-tabs' : ''}`}>
       {saving === 'failing' && (
         <p className="banner banner-stay" role="alert">
-          Some changes are not saved. This browser may be blocking storage or be out of space. Save a backup from Me before you
-          close the app.
+          Not saved. <span className="banner-more">This browser may be blocking storage or be out of space.</span> Save a backup from
+          Me before you close the app.
         </p>
       )}
       {saving === 'off' && (

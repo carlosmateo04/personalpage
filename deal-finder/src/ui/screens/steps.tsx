@@ -6,11 +6,11 @@ import { STEPS, assessDeal, changeFunding, stepDone, type Deal, type StepId } fr
 import type { Settings } from '@/data/settings'
 import { updateDeal } from '@/data/store'
 import { money, number, todayIso } from '@/format'
-import { SECOND_KINDS } from '../copy'
-import { FigureInput, LoanSource, RangeInput } from '../figure-input'
+import { RESERVE_COSTS_TOO_MUCH, SECOND_KINDS } from '../copy'
+import { FigureInput, LoanTerms, RangeInput } from '../figure-input'
 import { Flow, type Question } from '../flow'
 import { Choices } from '../parts'
-import { go, leaveTo } from '../router'
+import { go, leaveTo, type Route } from '../router'
 
 type FlowStep = Exclude<StepId, 'checks' | 'decision'>
 
@@ -36,19 +36,20 @@ export function StepScreen({
 }) {
   const questions = QUESTIONS[step](deal, settings)
   const only = questions.find((q) => q.id === question)
+  const house: Route = { screen: 'deal', id: deal.id }
   const finish = () => {
-    if (only) return leaveTo(null, { screen: 'deal', id: deal.id })
+    if (only) return leaveTo(null, house)
     updateDeal(deal.id, (d) => (d.reviewed.includes(step) ? d : { ...d, reviewed: [...d.reviewed, step] }))
     if (step === 'refinance') return leaveTo({ screen: 'one-loan', id: deal.id })
     const next = STEPS.slice(STEPS.indexOf(step) + 1).find((s) => !stepDone(deal, s, settings))
-    leaveTo(next && next !== 'decision' ? { screen: 'step', id: deal.id, step: next } : { screen: 'deal', id: deal.id })
+    leaveTo(next && next !== 'decision' ? { screen: 'step', id: deal.id, step: next } : house)
   }
   return (
     <Flow
       key={`${deal.id} ${step} ${question}`}
       questions={only ? [only] : questions}
       onDone={finish}
-      onExit={() => go({ screen: 'deal', id: deal.id })}
+      onExit={() => (only ? leaveTo(null, house) : go(house))}
       doneLabel={only ? 'Done' : step === 'refinance' ? 'See the one loan' : 'Continue'}
       label={
         <>
@@ -253,21 +254,7 @@ function fundingQuestions(deal: Deal, settings: Settings): Question[] {
     {
       id: 'first',
       title: 'What does the hard money lender offer?',
-      body: (
-        <>
-          <div className="rows">
-            <FigureInput deal={deal} figure="firstPctOfPrice" />
-            <FigureInput deal={deal} figure="firstPctOfRenovation" />
-            <FigureInput deal={deal} figure="firstMaxPctOfArv" optional />
-            <FigureInput deal={deal} figure="firstRate" />
-            <FigureInput deal={deal} figure="firstPointsPct" />
-            <FigureInput deal={deal} figure="firstFees" />
-            <FigureInput deal={deal} figure="firstExtensionPct" optional />
-            <FigureInput deal={deal} figure="closingCostPct" />
-          </div>
-          <LoanSource deal={deal} loan="first" />
-        </>
-      ),
+      body: <LoanTerms deal={deal} loan="first" figures={['firstPctOfPrice', 'firstPctOfRenovation', 'firstMaxPctOfArv', 'firstRate', 'firstPointsPct', 'firstFees', 'firstExtensionPct', 'closingCostPct']} optional={['firstMaxPctOfArv', 'firstExtensionPct']} />,
       ready: known('firstPctOfPrice', 'firstPctOfRenovation', 'firstRate', 'firstPointsPct', 'firstFees', 'closingCostPct'),
     },
     {
@@ -283,15 +270,7 @@ function fundingQuestions(deal: Deal, settings: Settings): Question[] {
       {
         id: 'cost',
         title: `What does the ${deal.secondKind === 'gap' ? 'gap lender' : 'second loan'} cost?`,
-        body: (
-          <>
-            <div className="rows">
-              <FigureInput deal={deal} figure="secondRate" />
-              <FigureInput deal={deal} figure="secondFeePct" />
-            </div>
-            <LoanSource deal={deal} loan="second" />
-          </>
-        ),
+        body: <LoanTerms deal={deal} loan="second" figures={['secondRate', 'secondFeePct']} />,
         ready: known('secondRate', 'secondFeePct'),
       },
       {
@@ -315,8 +294,12 @@ function fundingQuestions(deal: Deal, settings: Settings): Question[] {
     )
   questions.push({
     id: 'reserve',
-    title: 'Who pays while the house has no rent?',
-    hint: 'Monthly payments and contingency until the refinance.',
+    ...(deal.secondKind === 'none'
+      ? {
+          title: 'How much of your own cash does this take?',
+          hint: 'With no second loan, you pay the down payment, closing costs, monthly payments and contingency.',
+        }
+      : { title: 'Who pays while the house has no rent?', hint: 'Monthly payments and contingency until the refinance.' }),
     body: <ReserveChoice deal={deal} settings={settings} />,
     ready: true,
   })
@@ -344,10 +327,10 @@ function ReserveChoice({ deal, settings }: { deal: Deal; settings: Settings }) {
     a.status === 'complete' ? evaluatePlan({ ...a.inputs, secondHoldsReserve }) : null
   const now = a.status === 'complete' ? a.expected : null
   const over = now === null ? [] : [
+    ...(exceeds(now.myCash, totalFromMe) ? [`Your total limit is ${money(totalFromMe)}.`] : []),
     ...(exceeds(now.myMonthly, monthlyFromMe)
-      ? [`It asks for ${money(now.myMonthly)} a month. Your limit is ${money(monthlyFromMe)}.`]
+      ? [`It asks for ${money(now.myMonthly)} a month. Your monthly limit is ${money(monthlyFromMe)}.`]
       : []),
-    ...(exceeds(now.myCash, totalFromMe) ? [`That is over your total limit of ${money(totalFromMe)}.`] : []),
   ]
   return (
     <>
@@ -374,7 +357,7 @@ function ReserveChoice({ deal, settings }: { deal: Deal; settings: Settings }) {
           <strong>{money(now.myCash)}</strong>
           <span>{over.length > 0 ? over.join(' ') : 'Within your limits.'}</span>
           {now.reserveCannotBeBorrowed && holds && (
-            <span>The second loan costs too much to cover its own payments for this long.</span>
+            <span>{RESERVE_COSTS_TOO_MUCH}</span>
           )}
         </div>
       ) : (
@@ -394,20 +377,8 @@ function refinanceQuestions(deal: Deal): Question[] {
     {
       id: 'terms',
       title: 'What does the long-term lender offer?',
-      hint: 'This one loan replaces the others.',
-      body: (
-        <>
-          <div className="rows">
-            <FigureInput deal={deal} figure="refiMaxLtv" />
-            <FigureInput deal={deal} figure="refiRate" />
-            <FigureInput deal={deal} figure="refiYears" />
-            <FigureInput deal={deal} figure="refiCostPct" />
-            <FigureInput deal={deal} figure="refiMinCoverage" />
-            <FigureInput deal={deal} figure="monthsWaiting" />
-          </div>
-          <LoanSource deal={deal} loan="refinance" />
-        </>
-      ),
+      hint: deal.secondKind === 'none' ? 'This one loan replaces the hard money loan.' : 'This one loan replaces both others.',
+      body: <LoanTerms deal={deal} loan="refinance" figures={['refiMaxLtv', 'refiRate', 'refiYears', 'refiCostPct', 'refiMinCoverage', 'monthsWaiting']} />,
       ready: (['refiMaxLtv', 'refiRate', 'refiYears', 'refiCostPct', 'refiMinCoverage', 'monthsWaiting'] as const).every(
         (k) => i[k].value !== null,
       ),

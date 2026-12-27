@@ -47,7 +47,7 @@ describe('verdicts on the worked example', () => {
   })
 
   test('is Pass when the only price that works is below the lowest offer I would make', () => {
-    const a = run(workedExample(150_000), { limits: { ...roomy, stressReserve: 0, lowestOfferPct: 0.4 } })
+    const a = run(workedExample(150_000), { limits: { ...roomy, stressReserve: 0, lowestOfferPct: 0.4 }, askingPrice: 150_000 })
     expect(a.verdict).toBe('pass')
     expect(a.fix).toBeNull()
   })
@@ -97,6 +97,14 @@ describe('the lowest offer I would make', () => {
     expect(run(inputs, { limits }).fix?.price).toBe(44_059)
     expect(run(inputs, { limits, askingPrice: 150_000 }).fix).toBeNull()
     expect(run(inputs, { limits, askingPrice: 150_000 }).verdict).toBe('pass')
+  })
+
+  test('is unknown while the asking price is, so it rules out nothing', () => {
+    for (const price of [60_000, 110_000, 200_000]) {
+      const a = run(workedExample(price, { secondHoldsReserve: true }), { limits: zero })
+      expect(a.best?.price, `at ${price}`).toBe(44_059)
+      expect(a.verdict).toBe('negotiate')
+    }
   })
 })
 

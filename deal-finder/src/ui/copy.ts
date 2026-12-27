@@ -2,6 +2,7 @@
 import {
   DELAY_MONTHS,
   STRESS,
+  type CompleteAssessment,
   type ExplainedKey,
   type Failure,
   type LenderPermission,
@@ -11,7 +12,7 @@ import {
   type SecondLoanKind,
   type Verdict,
 } from '@/engine'
-import { percent } from '@/format'
+import { money, percent } from '@/format'
 import type { Area, Confidence, FactId, FigureKey, SourceId, StepId, TermStatus } from '@/data/deal'
 import type { CheckId, CheckStatus } from '@/data/checks'
 
@@ -24,7 +25,7 @@ export const VERDICTS: Record<Verdict, { name: string; line: string }> = {
   pass: { name: 'Pass', line: 'No realistic price makes this work with this funding plan.' },
 }
 
-export const FAILURES: Record<Failure, string> = {
+const FAILURES: Record<Failure, string> = {
   lender_forbids_second: 'The first lender does not allow the second loan, so this plan is off the table.',
   rent_cannot_carry: 'After expenses, the rent leaves nothing to carry a loan.',
   short_at_refinance: 'The refinance does not pay back everything.',
@@ -33,10 +34,34 @@ export const FAILURES: Record<Failure, string> = {
   over_stress_reserve: 'If things go wrong, the shortfall is more than you said you could cover.',
 }
 
+export function failureText(failure: Failure, { expected, inputs }: CompleteAssessment): string {
+  return failure === 'rent_cannot_carry' && expected.monthlyProfit > 0
+    ? `Even with no loan, the rent leaves ${money(expected.monthlyProfit)} a month. Your minimum is ${money(inputs.minMonthlyProfit)}.`
+    : FAILURES[failure]
+}
+
+/** Why no price works. The missing second loan is only to blame when some price would pay everything back. */
+export function passLine(a: CompleteAssessment): string {
+  if (a.failures.includes('lender_forbids_second')) return FAILURES.lender_forbids_second
+  if (a.highestPriceReturningCash === null)
+    return a.expected.newLoan > 0
+      ? 'No price is low enough for one loan to pay this back.'
+      : a.expected.monthlyProfit > 0
+        ? 'The rent cannot carry a loan and still leave your minimum profit, whatever the price.'
+        : 'The rent cannot carry a loan, whatever the price.'
+  return a.inputs.secondKind === 'none' ? 'No realistic price makes this work without a second loan.' : VERDICTS.pass.line
+}
+
 export const LIMITS: Record<LimitName, { name: string; why: string }> = {
   value: { name: 'Value limit', why: 'The most a bank will lend on what the house is worth.' },
   coverage: { name: 'Coverage limit', why: 'The most the bank allows for this much rental income.' },
   cashFlow: { name: 'Cash flow limit', why: 'The most that still leaves your minimum monthly profit.' },
+}
+
+export function limitWhy(limit: LimitName, value: number): string {
+  if (value > 0) return LIMITS[limit].why
+  if (limit === 'cashFlow') return 'No loan of any size leaves your minimum monthly profit.'
+  return limit === 'coverage' ? 'The rent leaves no income for a bank to lend on.' : 'The house has no value to lend on.'
 }
 
 /** The new loan is only "what the rent supports" when the rent is what holds it back. */
@@ -49,6 +74,8 @@ export function leftOverName(r: PlanResult): string {
   if (r.leftOver >= 0) return 'left after paying everything back'
   return r.paysOffLoans ? 'of my cash not returned' : 'short of paying everything back'
 }
+
+export const RESERVE_COSTS_TOO_MUCH = 'The second loan costs too much to cover its own payments for this long.'
 
 export const paysOffName = (kind: SecondLoanKind) => (kind === 'none' ? 'Pays off the loan' : 'Pays off both loans')
 
@@ -333,8 +360,11 @@ export const EXPLAINED_NAMES: Record<ExplainedKey, { name: string; means: string
   saleProfit: { name: 'Ahead or behind if you sell', means: 'What is left once the lenders are paid and your own cash is back.' },
 }
 
-export function explainedMeans(key: ExplainedKey, i: PlanInputs): string {
-  return key === 'secondLoan' && i.secondHoldsReserve
+export function explainedMeans(key: ExplainedKey, i: PlanInputs, r: PlanResult): string {
+  if (key === 'valueLimit') return limitWhy('value', r.valueLimit)
+  if (key === 'coverageLimit') return limitWhy('coverage', r.coverageLimit)
+  if (key === 'cashFlowLimit') return limitWhy('cashFlow', r.cashFlowLimit)
+  return key === 'secondLoan' && i.secondHoldsReserve && !r.reserveCannotBeBorrowed
     ? 'Borrowed for the down payment, closing costs, points and its own fee, and for the monthly payments and contingency until the refinance.'
     : EXPLAINED_NAMES[key].means
 }

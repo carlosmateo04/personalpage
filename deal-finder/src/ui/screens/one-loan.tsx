@@ -6,7 +6,7 @@ import { applyWhatIf, assessDeal, type Deal, type WhatIf } from '@/data/deal'
 import type { Settings } from '@/data/settings'
 import { updateDeal } from '@/data/store'
 import { money, percent, todayIso } from '@/format'
-import { EXPLAINED_NAMES, FAILURES, LIMITS, leftOverName, newLoanName } from '../copy'
+import { EXPLAINED_NAMES, LIMITS, RESERVE_COSTS_TOO_MUCH, failureText, leftOverName, limitWhy, newLoanName } from '../copy'
 import { Explainable, Figure } from '../explain'
 import { MergeDiagram } from '../merge'
 import { Button, Chips, IconButton, Slider, VerdictBadge } from '../parts'
@@ -86,7 +86,7 @@ function Sliders({
 
         <MergeDiagram assessment={a} />
 
-        <section className={`result ${r.leftOver >= 0 ? 'result-good' : 'result-bad'}`}>
+        <section className={`result verdict-card-${a.verdict} ${r.leftOver >= 0 ? '' : 'is-short'}`}>
           <VerdictBadge verdict={a.verdict} />
           <div className="trio">
             <Figure of="leftOver">
@@ -125,6 +125,7 @@ function Sliders({
               })
             }
           />
+          {r.reserveCannotBeBorrowed && now.secondHoldsReserve && <p className="fine">{RESERVE_COSTS_TOO_MUCH}</p>}
           {changed && (
             <div className="keep">
               <Button
@@ -181,7 +182,7 @@ function LimitsCard({ a }: { a: CompleteAssessment }) {
           <li key={id} className={id === r.bindingLimit ? 'is-deciding' : ''}>
             <span>
               {LIMITS[id].name}
-              <small>{id === r.bindingLimit ? `This one decides. ${LIMITS[id].why}` : LIMITS[id].why}</small>
+              <small>{id === r.bindingLimit && 'This one decides. '}{limitWhy(id, value)}</small>
             </span>
             <Figure of={of}>{money(value)}</Figure>
           </li>
@@ -307,7 +308,7 @@ export function FailureList({ a }: { a: CompleteAssessment }) {
   return (
     <ul className="reasons">
       {reasons.map((f) => (
-        <li key={f}>{FAILURES[f]}</li>
+        <li key={f}>{failureText(f, a)}</li>
       ))}
     </ul>
   )

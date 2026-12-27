@@ -1,7 +1,7 @@
 'use client'
 
 import { CHECKS, type CheckId, type CheckStatus } from '@/data/checks'
-import { openFacts, ownAssumptions, type Assumption, type Deal, type FactId, type StepId } from '@/data/deal'
+import { inOrder, openFacts, ownAssumptions, type Assumption, type Deal, type FactId, type StepId } from '@/data/deal'
 import type { Settings } from '@/data/settings'
 import { updateDeal } from '@/data/store'
 import { day, number, percent, todayIso } from '@/format'
@@ -64,7 +64,11 @@ export function ChecksScreen({ deal, settings }: { deal: Deal; settings: Setting
               </li>
             )}
             {facts.map((f) => {
-              const { name, next, at } = FACTS[f]
+              const { name, at } = FACTS[f]
+              const jumbled =
+                (f === 'value' && !inOrder(deal, 'arvLow', 'arvMiddle', 'arvHigh')) ||
+                (f === 'rent' && !inOrder(deal, 'rentLow', 'rentMiddle', 'rentHigh'))
+              const next = jumbled ? 'Put the low, middle and high figure in order' : FACTS[f].next
               return (
                 <li key={f}>
                   <a href={toHash(at === 'photos' ? { screen: 'deal', id: deal.id, part: 'photos' } : { screen: 'step', id: deal.id, ...at })}>
@@ -93,7 +97,7 @@ export function ChecksScreen({ deal, settings }: { deal: Deal; settings: Setting
                     <strong>
                       {FIGURE_NAMES[figure]}: {amount(figure, value)}
                     </strong>
-                    {usual !== null && <small>You normally start from {amount(figure, usual)}</small>}
+                    {usual !== null && usual !== value && <small>You normally start from {amount(figure, usual)}</small>}
                   </span>
                   <Icon name="next" />
                 </a>

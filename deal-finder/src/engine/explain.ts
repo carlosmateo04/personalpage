@@ -222,7 +222,7 @@ function termsFor(key: ExplainedKey, i: PlanInputs, r: PlanResult): Term[] {
       return [
         plus('totalUses', r.totalUses, { result: 'totalUses' }),
         minus('firstLoan', r.firstLoan, { result: 'firstLoan' }),
-        minus('secondLoan', r.secondLoan, { result: 'secondLoan' }),
+        ...(i.secondKind === 'none' ? [] : [minus('secondLoan', r.secondLoan, { result: 'secondLoan' })]),
       ]
 
     case 'incomeBeforeReserves': {

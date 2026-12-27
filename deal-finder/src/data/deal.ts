@@ -206,17 +206,68 @@ export function setFigure(deal: Deal, key: FigureKey, value: number | null, sour
 /**
  * Saves a number as it is typed. A new number never keeps the source of the one it replaces, and a
  * new loan term is no longer the lender's quote. `settled` is the figure as it was when its source
- * was last chosen: typing that number again brings the source and date back.
+ * was last chosen: typing that number again brings the source and date back. `agreed` is the deal as
+ * it was when the loan's status was last chosen: once all its terms are back, so is the quote.
  */
-export function typeFigure(deal: Deal, key: FigureKey, value: number | null, today: string, settled: Figure): Deal {
+export function typeFigure(
+  deal: Deal,
+  key: FigureKey,
+  value: number | null,
+  today: string,
+  settled: Figure,
+  agreed: Deal | null = null,
+): Deal {
   const before = deal.figures[key]
   if (value === before.value) return deal
-  const loan = LOAN_OF_FIGURE[key]
-  if (loan && deal.loans[loan].status !== 'unverified')
-    deal = { ...deal, loans: { ...deal.loans, [loan]: { ...deal.loans[loan], status: 'unverified', date: today } } }
-  if (value !== null && value === settled.value) return setFigure(deal, key, value, settled.source, settled.date)
+  const back = value !== null && value === settled.value
   const replaced = settled.value !== null || before.source === 'default' || before.source === 'what_if'
-  return setFigure(deal, key, value, replaced ? (key === 'price' ? 'my_offer' : 'guess') : before.source, today)
+  const next = back
+    ? setFigure(deal, key, value, settled.source, settled.date)
+    : setFigure(deal, key, value, replaced ? (key === 'price' ? 'my_offer' : 'guess') : before.source, today)
+  const loan = LOAN_OF_FIGURE[key]
+  if (!loan) return next
+  const terms = deal.loans[loan]
+  if (agreed?.loans[loan].lender === terms.lender && sameTerms(next, agreed, loan))
+    return { ...next, loans: { ...deal.loans, [loan]: agreed.loans[loan] } }
+  if (terms.status === 'unverified') return next
+  return { ...next, loans: { ...deal.loans, [loan]: { ...terms, status: 'unverified', date: today } } }
+}
+
+/** Whether two versions of a deal have the same numbers for a loan. */
+export function sameTerms(a: Deal, b: Deal, loan: LoanId): boolean {
+  return FIGURES.every((key) => LOAN_OF_FIGURE[key] !== loan || a.figures[key].value === b.figures[key].value)
+}
+
+/** Sources that are a list of examples, so the low, middle and high figure can all come from them. */
+const LISTS: SourceId[] = ['renovated_sales', 'comparable_rentals']
+/** Sources a list may replace, because nobody has looked anything up for them. */
+const WEAK: SourceId[] = ['guess', 'default', 'what_if']
+
+/**
+ * Says where a figure comes from. A list of examples also covers the figures beside it, unless they have
+ * a better source. `opened` is the deal as it was when I started choosing, so that correcting a wrong tap
+ * leaves nothing behind.
+ */
+export function chooseSource(
+  deal: Deal,
+  key: FigureKey,
+  beside: readonly FigureKey[],
+  source: SourceId,
+  today: string,
+  opened: Deal,
+): Deal {
+  const wrongList = source === 'guess' && LISTS.includes(deal.figures[key].source) ? deal.figures[key].source : null
+  const figures = { ...deal.figures }
+  for (const other of beside) {
+    const now = figures[other]
+    const first = opened.figures[other]
+    const own = !LISTS.includes(now.source) ? now : now.value === first.value ? first : { ...now, source: 'guess' as const, date: today }
+    const kept = own.source === wrongList ? { ...own, source: 'guess' as const, date: today } : own
+    figures[other] =
+      LISTS.includes(source) && (kept.value === null || WEAK.includes(kept.source)) ? { value: kept.value, source, date: today } : kept
+  }
+  const askingPrice = key === 'price' ? opened.askingPrice : deal.askingPrice
+  return setFigure({ ...deal, figures, askingPrice }, key, deal.figures[key].value, source, today)
 }
 
 // --- What a change of plan or lender undoes -----------------------------------------------------
@@ -237,7 +288,9 @@ type FundingPlan = Pick<Deal, 'secondKind' | 'secondHoldsReserve'>
  */
 export function changeFunding(deal: Deal, change: Partial<FundingPlan>, today: string, opened: Deal = deal): Deal {
   const plan: FundingPlan = { secondKind: deal.secondKind, secondHoldsReserve: deal.secondHoldsReserve, ...change }
-  const isPlanOf = (d: Deal) => plan.secondKind === d.secondKind && plan.secondHoldsReserve === d.secondHoldsReserve
+  // What the second loan covers says nothing when there is no second loan.
+  const isPlanOf = (d: Deal) =>
+    plan.secondKind === d.secondKind && (plan.secondKind === 'none' || plan.secondHoldsReserve === d.secondHoldsReserve)
   if (isPlanOf(deal)) return deal
   if (isPlanOf(opened)) {
     const { refinance_lender, lender_approval } = opened.checks
@@ -420,9 +473,8 @@ export type Assumption = (typeof ASSUMPTIONS)[number]
 /** The planning numbers I replaced with my own, next to the number I normally start from. */
 export function ownAssumptions(deal: Deal, settings: Settings): { figure: Assumption; value: number; usual: number | null }[] {
   return ASSUMPTIONS.flatMap((figure) => {
-    const { value } = deal.figures[figure]
-    const usual = settings.defaults[figure] ?? null
-    return value === null || value === usual ? [] : [{ figure, value, usual }]
+    const { value, source } = deal.figures[figure]
+    return value === null || source === 'default' ? [] : [{ figure, value, usual: settings.defaults[figure] ?? null }]
   })
 }
 

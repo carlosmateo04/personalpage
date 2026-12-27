@@ -101,7 +101,7 @@ function Steps({
   const used = [...new Set(visible.flatMap((t) => t.inputs ?? []))]
   return (
     <>
-      <p className="sheet-means">{explainedMeans(figure, inputs)}</p>
+      <p className="sheet-means">{explainedMeans(figure, inputs, result)}</p>
       <ol className="terms">
         {visible.map((t, i) => (
           <li key={i}>

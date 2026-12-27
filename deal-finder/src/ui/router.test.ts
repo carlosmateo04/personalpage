@@ -79,6 +79,10 @@ describe('where Back would go', () => {
     expect(turned.entries).toEqual(['#deals', '#deal-a', '#deal-a-rent'])
   })
 
+  test('is unknown after a jump to a place I have not been', () => {
+    expect(walk(['open', '#deal-a'], ['walk', '#me'])).toEqual({ entries: ['#me'], at: 0 })
+  })
+
   test('counts the questions answered on the screen I leave', () => {
     const at2 = walk(['open', '#deal-a'], ['open', '#deal-a-rent'], ['open', '#deal-a-rent/1'], ['open', '#deal-a-rent/2'])
     expect(wayOut(at2)).toEqual({ passed: 2, behind: '#deal-a' })

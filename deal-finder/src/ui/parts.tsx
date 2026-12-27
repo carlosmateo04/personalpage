@@ -277,6 +277,20 @@ export function Slider({
 
 // --- Sheets ---------------------------------------------------------------------------------
 
+/** A warning that appears while I type. It moves into view, because the bottom bar could cover it. */
+export function Warning({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // Not returned: newer browsers answer with a promise, which is no way to clean up an effect.
+    ref.current?.scrollIntoView({ block: 'nearest' })
+  }, [])
+  return (
+    <div ref={ref} className="warn" role="status">
+      {children}
+    </div>
+  )
+}
+
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()

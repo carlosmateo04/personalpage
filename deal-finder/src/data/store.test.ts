@@ -8,6 +8,7 @@ const disk = vi.hoisted(() => ({
   deals: new Map<string, any>(),
   photos: new Map<string, any>(),
   settings: null as any,
+  draft: null as any,
   refuse: new Set<string>(),
 }))
 vi.mock('./storage', () => {
@@ -15,10 +16,13 @@ vi.mock('./storage', () => {
     if (disk.refuse.has(name)) throw new Error(`${name} refused`)
     work(...args)
   }
-  const saveAll = ({ settings, deals, photos }: any) => {
-    disk.settings = settings
+  const put = ({ settings, draft, deals = [], photos = [], gone }: any) => {
+    if (settings) disk.settings = settings
+    if (draft !== undefined) disk.draft = draft
     for (const d of deals) disk.deals.set(d.id, d)
     for (const p of photos) disk.photos.set(p.id, p)
+    for (const id of gone?.deals ?? []) disk.deals.delete(id)
+    for (const id of gone?.photos ?? []) disk.photos.delete(id)
   }
   return {
     loadAll: async (): Promise<Loaded> => {
@@ -27,30 +31,17 @@ vi.mock('./storage', () => {
         settings: disk.settings ?? defaultSettings(),
         deals: [...disk.deals.values()],
         photos: [...disk.photos.values()],
+        draft: disk.draft,
         unreadable: 0,
       }
     },
-    saveSettings: guarded('saveSettings', (s) => (disk.settings = s)),
-    saveDeal: guarded('saveDeal', (d) => disk.deals.set(d.id, d)),
-    savePhotos: guarded('savePhotos', (photos, d) => {
-      for (const p of photos) disk.photos.set(p.id, p)
-      disk.deals.set(d.id, d)
-    }),
-    deletePhoto: guarded('deletePhoto', (id, d) => {
-      disk.photos.delete(id)
-      disk.deals.set(d.id, d)
-    }),
-    deleteDeal: guarded('deleteDeal', (d) => disk.deals.delete(d.id)),
-    saveAll: guarded('saveAll', (saved, gone) => {
-      for (const id of gone.deals) disk.deals.delete(id)
-      for (const id of gone.photos) disk.photos.delete(id)
-      saveAll(saved)
-    }),
+    save: guarded('save', put),
     replaceAll: guarded('replaceAll', (saved) => {
       disk.deals.clear()
       disk.photos.clear()
       disk.settings = null
-      if (saved) saveAll(saved)
+      disk.draft = null
+      put(saved)
     }),
   }
 })
@@ -69,6 +60,7 @@ beforeEach(() => {
   disk.deals.clear()
   disk.photos.clear()
   disk.settings = null
+  disk.draft = null
   disk.refuse.clear()
 })
 
@@ -78,16 +70,10 @@ describe('a save that fails', () => {
     store.addDeal(demoDeal(80_000, '2026-12-27'))
     await settled()
 
-    disk.refuse.add('savePhotos').add('saveAll')
+    disk.refuse.add('save')
     store.addPhotos('demo80', [jpeg])
     await settled()
     expect(store.getState().saving).toBe('failing')
-
-    // Another change goes through, but the photo is still not on disk.
-    store.updateSettings((s) => ({ ...s, minMonthlyProfit: 200 }))
-    await settled()
-    expect(store.getState().saving).toBe('failing')
-    expect(disk.settings.minMonthlyProfit).toBe(200)
 
     disk.refuse.clear()
     store.updateSettings((s) => ({ ...s, minMonthlyProfit: 250 }))
@@ -120,7 +106,7 @@ describe('a removal that fails', () => {
     store.addPhotos('demo150', [jpeg])
     await settled()
     const [photo] = store.getState().deals.find((d) => d.id === 'demo150')!.photoIds
-    disk.refuse.add('deleteDeal').add('deletePhoto')
+    disk.refuse.add('save')
     store.removeDeal(store.getState().deals.find((d) => d.id === 'demo80')!)
     store.removePhoto('demo150', photo!)
     await settled()
@@ -161,7 +147,47 @@ describe('saved data that cannot be opened', () => {
   })
 })
 
+describe('a house being added', () => {
+  test('is still there after a reload, with its photos', async () => {
+    const store = await open()
+    store.updateDraft({ address: '12 Test St' })
+    store.updateDraft({ photos: [jpeg] })
+    await settled()
+    expect((await open()).getState().draft).toMatchObject({ address: '12 Test St', price: null, photos: [jpeg] })
+  })
+
+  test('is gone once it is added, or everything is deleted or replaced', async () => {
+    const store = await open()
+    for (const end of [store.clearDraft, store.eraseEverything, () => store.restore(store.savedData())]) {
+      store.updateDraft({ address: '12 Test St' })
+      await settled()
+      end()
+      await settled()
+      expect(store.getState().draft).toBeNull()
+      expect(disk.draft).toBeNull()
+    }
+  })
+})
+
 describe('the same app open twice', () => {
+  test('a tab that can save again writes only what it changed', async () => {
+    const store = await open()
+    store.addDeal(demoDeal(80_000, '2026-12-27'))
+    store.addDeal(demoDeal(150_000, '2026-12-27'))
+    await settled()
+    disk.refuse.add('save')
+    store.updateDeal('demo80', (d) => ({ ...d, address: 'Changed here' }))
+    await settled()
+    disk.deals.set('demo150', { ...disk.deals.get('demo150'), address: 'Changed in the other tab' })
+    disk.refuse.clear()
+    store.updateSettings((s) => ({ ...s, minMonthlyProfit: 200 }))
+    await settled()
+    expect(store.getState().saving).toBe('ok')
+    expect(disk.deals.get('demo80').address).toBe('Changed here')
+    expect(disk.deals.get('demo150').address).toBe('Changed in the other tab')
+    expect(store.getState().deals.find((d) => d.id === 'demo150')!.address).toBe('Changed in the other tab')
+  })
+
   test('picks up what the other one saved', async () => {
     const store = await open()
     store.addDeal(demoDeal(80_000, '2026-12-27'))
@@ -175,7 +201,7 @@ describe('the same app open twice', () => {
     const store = await open()
     store.addDeal(demoDeal(80_000, '2026-12-27'))
     await settled()
-    disk.refuse.add('saveDeal').add('saveAll')
+    disk.refuse.add('save')
     store.updateDeal('demo80', (d) => ({ ...d, address: 'Only on screen' }))
     await settled()
     await store.refresh()

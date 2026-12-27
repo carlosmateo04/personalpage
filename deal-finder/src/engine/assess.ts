@@ -179,7 +179,8 @@ export function assess({ inputs: draft, askingPrice, limits, permission, open }:
   const borrowsDownPayment = inputs.secondKind !== 'none'
   const forbidden = borrowsDownPayment && permission === 'no'
   const permissionOpen = borrowsDownPayment && permission === 'not_confirmed'
-  const lowestOffer = (askingPrice ?? inputs.price) * limits.lowestOfferPct
+  // Without an asking price there is nothing to call an offer too low against.
+  const lowestOffer = (askingPrice ?? 0) * limits.lowestOfferPct
   const best = forbidden
     ? bestWithoutSecondLoan(inputs, limits, lowestOffer)
     : failures.length > 0

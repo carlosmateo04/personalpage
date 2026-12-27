@@ -83,7 +83,8 @@ export function follow({ entries, at }: Trail, move: Move, hash: string): Trail 
   if (move === 'walk') {
     const near = (i: number) => Math.abs(i - at)
     const [there] = [...entries.keys()].filter((i) => i !== at && entries[i] === hash).sort((a, b) => near(a) - near(b))
-    if (there !== undefined) return { entries, at: there }
+    // A jump to a place I have not been says nothing about what is behind it.
+    return there === undefined ? { entries: [hash], at: 0 } : { entries, at: there }
   }
   return { entries: [...entries.slice(0, at + 1), hash], at: at + 1 }
 }
@@ -100,6 +101,15 @@ export function wayOut({ entries, at }: Trail): { passed: number; behind: string
 const TRAIL = 'way-here'
 let trail: Trail = { entries: [''], at: 0 }
 let move: Move = 'walk'
+/** How far down each entry of the trail was scrolled when I left it. */
+const scrolled: number[] = []
+let landing = 0
+/** Where a screen starts: at the top, or where I left it when I came back to it. */
+export const startsAt = () => landing
+
+/** The second tap of a double tap lands on a screen nobody has seen yet, so it does nothing. */
+const DOUBLE_TAP_MS = 350
+let arrived = -Infinity
 
 function navigate(how: 'open' | 'replace', hash: string) {
   if (hash === window.location.hash) return
@@ -108,10 +118,10 @@ function navigate(how: 'open' | 'replace', hash: string) {
   else window.location.replace(hash || '#')
 }
 
-/** After a reload the way here is still true. In any other case nothing is known about it. */
-function trailBeforeReload(): Trail | null {
+/** After a reload, or when the browser brings the tab back, the way here is still true. Otherwise it is unknown. */
+function trailKept(): Trail | null {
   const [visit] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
-  if (visit?.type !== 'reload') return null
+  if (visit?.type !== 'reload' && visit?.type !== 'back_forward') return null
   try {
     const kept: Trail = JSON.parse(sessionStorage.getItem(TRAIL) ?? 'null')
     return kept?.entries[kept.at] === window.location.hash ? kept : null
@@ -121,15 +131,30 @@ function trailBeforeReload(): Trail | null {
 }
 
 if (typeof window !== 'undefined') {
-  trail = trailBeforeReload() ?? { entries: [window.location.hash], at: 0 }
+  trail = trailKept() ?? { entries: [window.location.hash], at: 0 }
+  // The browser would scroll a new screen to where the one before it was.
+  window.history.scrollRestoration = 'manual'
+  window.addEventListener(
+    'click',
+    (e) => {
+      // A click without a count comes from the keyboard or a screen reader.
+      if (e.detail === 0 || performance.now() - arrived > DOUBLE_TAP_MS) return
+      e.preventDefault()
+      e.stopPropagation()
+    },
+    { capture: true },
+  )
   window.addEventListener('click', (e) => {
     const link = e.target instanceof Element ? e.target.closest('a') : null
     const leaves = e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey
     if (link?.getAttribute('href')?.startsWith('#') && !leaves && link.hash !== window.location.hash) move = 'open'
   })
   window.addEventListener('hashchange', () => {
+    scrolled[trail.at] = window.scrollY
     trail = follow(trail, move, window.location.hash)
+    landing = move === 'walk' ? (scrolled[trail.at] ?? 0) : 0
     move = 'walk'
+    arrived = performance.now()
     try {
       sessionStorage.setItem(TRAIL, JSON.stringify(trail))
     } catch {
@@ -140,8 +165,15 @@ if (typeof window !== 'undefined') {
 
 export const go = (r: Route) => navigate('open', toHash(r))
 
-export const showQuestion = (at: number, how: 'open' | 'replace' = 'open') =>
-  navigate(how, withQuestion(window.location.hash, at))
+export const showQuestion = (at: number) => navigate('open', withQuestion(window.location.hash, at))
+
+/** Returns to an earlier question that is in the way. It is behind me, unless a reload lost the way here. */
+export function returnToQuestion(at: number) {
+  const hash = withQuestion(window.location.hash, at)
+  const there = trail.entries.lastIndexOf(hash, trail.at)
+  if (there === -1) navigate('replace', hash)
+  else window.history.go(there - trail.at)
+}
 
 /**
  * Leaves a finished screen for `r`, or for the screen it was opened from. Back will skip all its
@@ -151,16 +183,18 @@ export function leaveTo(r: Route | null, otherwise: Route = { screen: 'deals' })
   const { passed, behind } = wayOut(trail)
   const target = toHash(r ?? (behind === undefined ? otherwise : fromHash(behind)))
   const steps = behind !== undefined && sameScreen(behind, target) ? passed + 1 : passed
+  // Finishing something shows its result from the top. Going back to where I was keeps my place there.
+  if (r) scrolled[trail.at - steps] = 0
   const arrive = () => {
     if (!sameScreen(window.location.hash, target)) navigate('replace', target)
   }
   if (steps === 0) return arrive()
-  const arrived = () => {
+  const walked = () => {
     clearTimeout(late)
-    window.removeEventListener('hashchange', arrived)
+    window.removeEventListener('hashchange', walked)
     arrive()
   }
-  const late = setTimeout(arrived, 500)
-  window.addEventListener('hashchange', arrived)
+  const late = setTimeout(walked, 500)
+  window.addEventListener('hashchange', walked)
   window.history.go(-steps)
 }

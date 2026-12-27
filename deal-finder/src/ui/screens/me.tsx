@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { makeBackup, parseBackup, type Saved } from '@/data/backup'
 import { CHECKS } from '@/data/checks'
 import type { FigureKey } from '@/data/deal'
@@ -11,7 +11,7 @@ import { Marble } from '../art'
 import { APP_NAME, FIGURE_NAMES } from '../copy'
 import { Flow } from '../flow'
 import { Button, Chips, NumberField, Sheet, type Unit } from '../parts'
-import { leaveTo } from '../router'
+import { leaveTo, useRoute } from '../router'
 
 const setLimit = (key: keyof Settings['limits']) => (value: number | null) => {
   if (value !== null) updateSettings((s) => ({ ...s, limits: { ...s.limits, [key]: value } }))
@@ -23,6 +23,12 @@ const setProfit = (value: number | null) => {
 export function SetupScreen() {
   const { settings } = useApp()
   const { limits } = settings
+  // The address can still name a screen from before everything was deleted, in this tab or another.
+  const home = useRoute().screen === 'deals'
+  useEffect(() => {
+    if (!home) leaveTo({ screen: 'deals' })
+  }, [home])
+  if (!home) return null
   return (
     <Flow
       doneLabel="Done"
