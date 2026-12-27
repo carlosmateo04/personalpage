@@ -60,7 +60,52 @@ describe('verdicts on the worked example', () => {
   })
 })
 
+describe('paying off the loans and getting my cash back are two questions', () => {
+  test('at $90,000 the refinance clears both loans but does not return all of my cash', () => {
+    const { expected } = run(workedExample(90_000))
+    expect(expected.paysOffLoans).toBe(true)
+    expect(Math.round(expected.leftOver)).toBe(-8_406)
+  })
+
+  test('at $150,000 it does not clear the loans', () => {
+    expect(run(workedExample(150_000)).expected.paysOffLoans).toBe(false)
+  })
+})
+
+describe('the two price ceilings', () => {
+  test('the hopeful price is never below the one that also survives bad luck', () => {
+    const limits = { ...roomy, monthlyFromMe: 2_500, totalFromMe: 25_000, stressReserve: 45_000 }
+    const a = run(workedExample(100_000, { secondHoldsReserve: true }), { limits })
+    expect(a.fix!.price).toBe(82_483)
+    expect(a.highestPriceReturningCash).toBeGreaterThanOrEqual(a.fix!.price)
+  })
+})
+
+describe('the lowest offer I would make', () => {
+  test('is a share of the asking price, even after I plan with less', () => {
+    const limits = { ...zero, lowestOfferPct: 0.4 }
+    const inputs = workedExample(100_000, { secondHoldsReserve: true })
+    expect(run(inputs, { limits }).fix?.price).toBe(44_059)
+    expect(run(inputs, { limits, askingPrice: 150_000 }).fix).toBeNull()
+    expect(run(inputs, { limits, askingPrice: 150_000 }).verdict).toBe('pass')
+  })
+})
+
 describe('salary limits', () => {
+  test('a limit set to the amount the app shows is not exceeded by hidden cents', () => {
+    const { expected, stress } = run(workedExample(80_000))
+    const limits = {
+      ...roomy,
+      monthlyFromMe: Math.round(expected.myMonthly),
+      totalFromMe: Math.round(expected.myCash),
+      stressReserve: Math.round(stress.shortfall),
+    }
+    expect(run(workedExample(80_000), { limits }).failures).toEqual([])
+    expect(run(workedExample(80_000), { limits: { ...limits, totalFromMe: limits.totalFromMe - 1 } }).failures).toEqual([
+      'over_total_limit',
+    ])
+  })
+
   test('a plan that needs my cash cannot pass while my limits are $0', () => {
     const a = run(workedExample(80_000), { limits: { ...roomy, monthlyFromMe: 0, totalFromMe: 0 } })
     expect(a.failures).toEqual(['over_monthly_limit', 'over_total_limit'])
@@ -70,7 +115,7 @@ describe('salary limits', () => {
   test('points to letting the second loan hold the reserve when that keeps me at $0', () => {
     const a = run(workedExample(60_000), { limits: { ...roomy, monthlyFromMe: 0, totalFromMe: 0 } })
     expect(a.verdict).toBe('negotiate')
-    expect(a.fix).toEqual({ price: 60_000, secondHoldsReserve: true, changesPlan: true })
+    expect(a.fix).toEqual({ price: 60_000, secondKind: 'gap', secondHoldsReserve: true, changesPlan: true })
   })
 
   test('the suggested plan really does pass', () => {
@@ -91,9 +136,25 @@ describe('permission for the second loan', () => {
   test('a second loan the first lender does not allow never reaches Go, at any price or limit', () => {
     for (const price of [1_000, 20_000, 80_000, 150_000]) {
       const a = run(workedExample(price), { permission: 'no' })
-      expect(a.verdict).toBe('pass')
+      expect(['pass', 'negotiate']).toContain(a.verdict)
       expect(a.failures).toContain('lender_forbids_second')
+      // The only way on is a plan without that loan.
+      if (a.fix) expect(a.fix.secondKind).toBe('none')
     }
+  })
+
+  test('a refused second loan is Pass when I cannot fund the down payment myself', () => {
+    const a = run(workedExample(40_000), { permission: 'no', limits: zero })
+    expect(a.verdict).toBe('pass')
+    expect(a.fix).toBeNull()
+  })
+
+  test('a refused second loan points to paying the down payment myself when that passes', () => {
+    const a = run(workedExample(80_000), { permission: 'no' })
+    expect(a.verdict).toBe('negotiate')
+    const { price, secondKind, secondHoldsReserve } = a.fix!
+    expect(secondKind).toBe('none')
+    expect(run(workedExample(price, { secondKind, secondHoldsReserve })).verdict).toBe('go')
   })
 
   test('is Check first until the lender has confirmed', () => {

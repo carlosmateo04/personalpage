@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { EXPLAINED, explain, replay } from './explain'
 import { workedExample } from './fixtures'
 import { evaluatePlan } from './plan'
+import { delayedRefinance, sellInstead, stressTest } from './scenarios'
 import type { PlanInputs } from './types'
 
 const cases: [string, PlanInputs][] = [
@@ -19,14 +20,43 @@ describe.each(cases)('explanations with %s', (_name, inputs) => {
 
   test.each(EXPLAINED)('the steps shown for %s really produce it', (key) => {
     const e = explain(key, inputs, result)
-    expect(e.value).toBe(result[key])
+    if (key in result) expect(e.value).toBe(result[key as keyof typeof result])
     expect(replay(e.terms)).toBeCloseTo(e.value ?? 0, 4)
   })
 
   test.each(EXPLAINED)('every step of %s leads to another explained figure or to an input with a source', (key) => {
     for (const term of explain(key, inputs, result).terms) {
-      if (term.op === 'max') continue // the "never below zero" rule has no source
+      // Fixed rules of the calculator, the same for every house, have no source.
+      if (term.label === 'neverBelowZero' || term.label === 'delayMonths') continue
       expect(term.result !== undefined || (term.inputs?.length ?? 0) > 0).toBe(true)
     }
+  })
+})
+
+describe('explanations of what could go wrong', () => {
+  const inputs = workedExample(80_000, { firstExtensionPct: 0.01 })
+  const result = evaluatePlan(inputs)
+
+  test('match the results shown on the cards', () => {
+    const delay = delayedRefinance(inputs, result)
+    const sale = sellInstead(inputs, result)
+    expect(explain('delayPayments', inputs, result).value).toBe(delay.payments)
+    expect(explain('extensionFee', inputs, result).value).toBe(delay.extensionFee)
+    expect(explain('delayTotal', inputs, result).value).toBe(delay.total)
+    expect(explain('saleAfterCosts', inputs, result).value).toBe(sale.price - sale.sellingCosts)
+    expect(explain('saleAfterPayoff', inputs, result).value).toBe(sale.afterPayoff)
+    expect(explain('saleProfit', inputs, result).value).toBe(sale.profit)
+    expect(explain('stressExtraCash', inputs, result).value).toBe(stressTest(inputs, result).extraFromMe)
+  })
+})
+
+describe('what an explanation leaves out', () => {
+  test('is named instead of read as zero', () => {
+    const inputs = workedExample(80_000)
+    const result = evaluatePlan(inputs)
+    expect(explain('incomeBeforeReserves', inputs, result).leftOut).toEqual(['otherMonthly'])
+    expect(explain('firstLoan', inputs, result).leftOut).toEqual(['firstMaxPctOfArv'])
+    expect(explain('delayTotal', inputs, result).leftOut).toEqual(['firstExtensionPct'])
+    expect(explain('payoff', inputs, result).leftOut).toEqual([])
   })
 })

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { makeBackup, parseBackup, type Saved } from '@/data/backup'
+import { CHECKS } from '@/data/checks'
 import type { FigureKey } from '@/data/deal'
 import type { Settings, Theme } from '@/data/settings'
 import { eraseEverything, restore, savedData, updateSettings, useApp } from '@/data/store'
@@ -35,7 +36,7 @@ export function SetupScreen() {
               <div className="setup-art">
                 <Marble size={150} />
               </div>
-              <NumberField label="Most per month" unit="money" big value={limits.monthlyFromMe} onChange={setLimit('monthlyFromMe')} />
+              <NumberField label="Most per month" unit="money" max={9_999_999} big value={limits.monthlyFromMe} onChange={setLimit('monthlyFromMe')} required />
             </>
           ),
           ready: true,
@@ -44,21 +45,21 @@ export function SetupScreen() {
           id: 'total',
           title: 'And the most of your own cash in one house?',
           hint: 'Counting everything, from the purchase until the refinance pays you back.',
-          body: <NumberField label="Most in total" unit="money" big value={limits.totalFromMe} onChange={setLimit('totalFromMe')} />,
+          body: <NumberField label="Most in total" unit="money" max={9_999_999} big value={limits.totalFromMe} onChange={setLimit('totalFromMe')} required />,
           ready: true,
         },
         {
           id: 'reserve',
           title: 'If a project goes badly, how large a shortfall could you cover?',
           hint: `Every house is tested against bad luck. At $0, a house reaches Go only if it still pays everything back when things go wrong. That is safe and strict, and few houses will pass.`,
-          body: <NumberField label="Shortfall I could cover" unit="money" big value={limits.stressReserve} onChange={setLimit('stressReserve')} />,
+          body: <NumberField label="Shortfall I could cover" unit="money" max={9_999_999} big value={limits.stressReserve} onChange={setLimit('stressReserve')} required />,
           ready: true,
         },
         {
           id: 'profit',
           title: 'What is the smallest monthly profit worth your time?',
           hint: 'After every cost, reserve and loan payment.',
-          body: <NumberField label="Smallest monthly profit" unit="money" big value={settings.minMonthlyProfit} onChange={setProfit} />,
+          body: <NumberField label="Smallest monthly profit" unit="money" max={9_999_999} big value={settings.minMonthlyProfit} onChange={setProfit} required />,
           ready: true,
         },
       ]}
@@ -120,8 +121,11 @@ const DEFAULT_GROUPS: { name: string; keys: [FigureKey, Unit][] }[] = [
 export function MeScreen() {
   const { settings, deals } = useApp()
   const { limits } = settings
-  const finished = deals.filter((d) => Object.values(d.checks).some((c) => c.status === 'clear')).length
-  const walked = deals.filter((d) => d.decision?.choice === 'walk_away').length
+  const mine = deals.filter((d) => !d.isDemo)
+  const finished = mine.filter((d) =>
+    CHECKS.every((c) => c.when !== 'before_offer' || d.checks[c.id].status === 'clear' || d.checks[c.id].status === 'problem'),
+  ).length
+  const walked = mine.filter((d) => d.decision?.choice === 'walk_away').length
   return (
     <main className="screen">
       <header className="home-head">
@@ -134,11 +138,11 @@ export function MeScreen() {
           <h2>Good habits</h2>
           <ul className="facts">
             <li>
-              <span>Houses you checked against real records</span>
+              <span>Houses with every check before an offer finished</span>
               <b>{finished}</b>
             </li>
             <li>
-              <span>Bad deals you walked away from</span>
+              <span>Houses you walked away from</span>
               <b>{walked}</b>
             </li>
           </ul>
@@ -148,16 +152,16 @@ export function MeScreen() {
       <section className="panel">
         <h2>My limits</h2>
         <div className="rows">
-          <NumberField label="Most per month from me" unit="money" value={limits.monthlyFromMe} onChange={setLimit('monthlyFromMe')} />
-          <NumberField label="Most in total, per house" unit="money" value={limits.totalFromMe} onChange={setLimit('totalFromMe')} />
-          <NumberField label="Shortfall I could cover if things go wrong" unit="money" value={limits.stressReserve} onChange={setLimit('stressReserve')} />
-          <NumberField label="Smallest monthly profit" unit="money" value={settings.minMonthlyProfit} onChange={setProfit} />
+          <NumberField label="Most per month from me" unit="money" max={9_999_999} value={limits.monthlyFromMe} onChange={setLimit('monthlyFromMe')} required />
+          <NumberField label="Most in total, per house" unit="money" max={9_999_999} value={limits.totalFromMe} onChange={setLimit('totalFromMe')} required />
+          <NumberField label="Shortfall I could cover if things go wrong" unit="money" max={9_999_999} value={limits.stressReserve} onChange={setLimit('stressReserve')} required />
+          <NumberField label="Smallest monthly profit" unit="money" max={9_999_999} value={settings.minMonthlyProfit} onChange={setProfit} required />
           <NumberField
             label="Lowest offer I would make, share of asking"
             unit="percent"
             max={100}
             value={limits.lowestOfferPct}
-            onChange={setLimit('lowestOfferPct')}
+            onChange={setLimit('lowestOfferPct')} required
           />
         </div>
       </section>

@@ -1,7 +1,8 @@
 'use client'
 
+import { useRef, type ReactNode } from 'react'
 import type { DecisionBasis } from '@/engine'
-import { setFigure, type Deal, type FigureKey, type LoanId, type SourceId, type TermStatus } from '@/data/deal'
+import { inOrder, setFigure, typeFigure, type Deal, type FigureKey, type LoanId, type SourceId, type TermStatus } from '@/data/deal'
 import { updateDeal } from '@/data/store'
 import { day, todayIso } from '@/format'
 import { FIGURE_NAMES, SOURCE_NAMES } from './copy'
@@ -36,6 +37,7 @@ export function FigureInput({
   big,
   hint,
   optional,
+  between,
 }: {
   deal: Deal
   figure: FigureKey
@@ -44,16 +46,12 @@ export function FigureInput({
   big?: boolean
   hint?: string
   optional?: boolean
+  /** Shown between the number and its sources. */
+  between?: ReactNode
 }) {
   const f = deal.figures[figure]
+  const settled = useRef(f)
   const unit = unitOf(figure)
-  const save = (value: number | null) =>
-    updateDeal(deal.id, (d) => {
-      const before = d.figures[figure]
-      // A default stops being one once I type over it. Until I say where it is from, it is my guess.
-      const source = before.source === 'default' || before.source === 'what_if' ? 'guess' : before.source
-      return value === before.value ? d : setFigure(d, figure, value, source, todayIso())
-    })
   return (
     <>
       <NumberField
@@ -61,17 +59,21 @@ export function FigureInput({
         value={f.value}
         unit={unit}
         max={MOST_FOR[figure] ?? MOST[unit]}
-        onChange={save}
+        onChange={(value) => updateDeal(deal.id, (d) => typeFigure(d, figure, value, todayIso(), settled.current))}
         big={big}
         hint={hint}
         optional={optional}
       />
+      {between}
       {sources && (
         <Chips
           label="Where is this number from?"
           options={sources.map((id) => ({ id, name: SOURCE_NAMES[id] }))}
-          value={f.value !== null && sources.includes(f.source) ? f.source : null}
-          onChange={(source) => updateDeal(deal.id, (d) => setFigure(d, figure, d.figures[figure].value, source, todayIso()))}
+          value={sources.includes(f.source) ? f.source : null}
+          onChange={(source) => {
+            settled.current = { value: f.value, source, date: todayIso() }
+            updateDeal(deal.id, (d) => setFigure(d, figure, d.figures[figure].value, source, todayIso()))
+          }}
         />
       )}
     </>
@@ -97,32 +99,32 @@ export function RangeInput({
   const basis = deal[basisKey]
   const main = basis === 'low' ? low : middle
   const other = basis === 'low' ? middle : low
-  const values = [low, middle, high].map((k) => deal.figures[k].value).filter((v) => v !== null)
-  const outOfOrder = values.some((v, i) => i > 0 && v < values[i - 1]!)
   return (
     <>
-      <FigureInput deal={deal} figure={main} big />
-      <Chips<DecisionBasis>
-        label="Decide with"
-        options={[
-          { id: 'middle', name: 'Middle figure' },
-          { id: 'low', name: 'Low figure, safer' },
-        ]}
-        value={basis}
-        onChange={(b) => updateDeal(deal.id, (d) => ({ ...d, [basisKey]: b }))}
-      />
-      <Chips
-        label="Where is this number from?"
-        options={sources.map((id) => ({ id, name: SOURCE_NAMES[id] }))}
-        value={sources.includes(deal.figures[main].source) ? deal.figures[main].source : null}
-        onChange={(source) => updateDeal(deal.id, (d) => setFigure(d, main, d.figures[main].value, source, todayIso()))}
+      <FigureInput
+        key={main}
+        deal={deal}
+        figure={main}
+        big
+        sources={sources}
+        between={
+          <Chips<DecisionBasis>
+            label="Decide with"
+            options={[
+              { id: 'middle', name: 'Middle figure' },
+              { id: 'low', name: 'Low figure, safer' },
+            ]}
+            value={basis}
+            onChange={(b) => updateDeal(deal.id, (d) => ({ ...d, [basisKey]: b }))}
+          />
+        }
       />
       <div className="rows">
-        <FigureInput deal={deal} figure={other} optional />
+        <FigureInput key={other} deal={deal} figure={other} optional />
         <FigureInput deal={deal} figure={high} optional />
       </div>
       <p className="fine">The high figure is shown for reference. It never decides anything.</p>
-      {outOfOrder && (
+      {!inOrder(deal, low, middle, high) && (
         <p className="warn" role="alert">
           These are out of order. Low should be the smallest and high the largest.
         </p>
@@ -137,7 +139,7 @@ export function LoanSource({ deal, loan }: { deal: Deal; loan: LoanId }) {
   const save = (change: Partial<typeof terms>) =>
     updateDeal(deal.id, (d) => ({
       ...d,
-      loans: { ...d.loans, [loan]: { ...d.loans[loan], ...change, date: todayIso() } },
+      loans: { ...d.loans, [loan]: { ...d.loans[loan], ...change } },
     }))
   return (
     <>
@@ -149,7 +151,7 @@ export function LoanSource({ deal, loan }: { deal: Deal; loan: LoanId }) {
           { id: 'unverified', name: SOURCE_NAMES.unverified },
         ]}
         value={terms.status}
-        onChange={(status) => save({ status })}
+        onChange={(status) => save({ status, date: todayIso() })}
       />
       <label className="field-text">
         Lender name <span className="tag">optional</span>

@@ -41,7 +41,8 @@ export function defaultSettings(): Settings {
       managementPct: 0.1,
 
       refiMaxLtv: 0.75,
-      refiRate: 0.07,
+      // Rental refinance quotes ran about 7.7% to 8% in December 2026.
+      refiRate: 0.079,
       refiYears: 30,
       refiCostPct: 0.03,
       refiMinCoverage: 1.2,

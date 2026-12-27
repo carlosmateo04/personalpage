@@ -1,11 +1,13 @@
 import {
   assess,
   decisionValue,
+  isKnown,
   monthsUntilRefinance,
   type Assessment,
   type DecisionBasis,
   type DraftInputs,
   type LenderPermission,
+  type PlanInputs,
   type SecondLoanKind,
 } from '@/engine'
 import { CHECKS, type CheckId, type CheckStatus } from './checks'
@@ -144,6 +146,8 @@ export interface Deal {
   isDemo: boolean
   createdOn: string
   photoIds: string[]
+  /** What the seller asks. Kept when I plan with a lower offer. */
+  askingPrice: number | null
   figures: Record<FigureKey, Figure>
   arvBasis: DecisionBasis
   rentBasis: DecisionBasis
@@ -174,6 +178,7 @@ export function newDeal(
     isDemo: false,
     createdOn: today,
     photoIds: [],
+    askingPrice: null,
     figures,
     arvBasis: 'middle',
     rentBasis: 'middle',
@@ -191,7 +196,44 @@ export function newDeal(
 }
 
 export function setFigure(deal: Deal, key: FigureKey, value: number | null, source: SourceId, date: string): Deal {
-  return { ...deal, figures: { ...deal.figures, [key]: { value, source, date } } }
+  return {
+    ...deal,
+    figures: { ...deal.figures, [key]: { value, source, date } },
+    askingPrice: key === 'price' && source === 'asking' ? value : deal.askingPrice,
+  }
+}
+
+/**
+ * Saves a number as it is typed. A new number never keeps the source of the one it replaces, and a
+ * new loan term is no longer the lender's quote. `settled` is the figure as it was when its source
+ * was last chosen: typing that number again brings the source and date back.
+ */
+export function typeFigure(deal: Deal, key: FigureKey, value: number | null, today: string, settled: Figure): Deal {
+  const before = deal.figures[key]
+  if (value === before.value) return deal
+  const loan = LOAN_OF_FIGURE[key]
+  if (loan && deal.loans[loan].status !== 'unverified')
+    deal = { ...deal, loans: { ...deal.loans, [loan]: { ...deal.loans[loan], status: 'unverified', date: today } } }
+  if (value !== null && value === settled.value) return setFigure(deal, key, value, settled.source, settled.date)
+  const replaced = settled.value !== null || before.source === 'default' || before.source === 'what_if'
+  return setFigure(deal, key, value, replaced ? (key === 'price' ? 'my_offer' : 'guess') : before.source, today)
+}
+
+/** A different second loan is a different lender: nothing the old one said or signed applies to it. */
+export function changeSecondLoan(deal: Deal, kind: SecondLoanKind, today: string): Deal {
+  if (kind === deal.secondKind) return deal
+  const askAgain = (id: CheckId): CheckResult => ({ ...deal.checks[id], status: 'not_checked', date: today })
+  return {
+    ...deal,
+    secondKind: kind,
+    lenderPermission: 'not_confirmed',
+    loans: { ...deal.loans, second: { lender: '', status: 'unverified', date: today } },
+    checks: {
+      ...deal.checks,
+      refinance_lender: askAgain('refinance_lender'),
+      lender_approval: askAgain('lender_approval'),
+    },
+  }
 }
 
 export interface Origin {
@@ -268,6 +310,7 @@ export function toDraftInputs(deal: Deal, settings: Settings): DraftInputs {
 export function assessDeal(deal: Deal, settings: Settings): Assessment {
   return assess({
     inputs: toDraftInputs(deal, settings),
+    askingPrice: deal.askingPrice,
     limits: settings.limits,
     permission: deal.lenderPermission,
     open: openFacts(deal),
@@ -283,10 +326,21 @@ export type FactId =
   | 'renovation'
   | 'taxes'
   | 'insurance'
+  | 'other'
+  | 'holding'
   | 'first_loan_terms'
   | 'second_loan_terms'
   | 'refinance_terms'
+  /** Not looked into yet, or waiting for someone. */
   | `check:${CheckId}`
+  /** Looked into, and something is wrong. */
+  | `problem:${CheckId}`
+
+/** False when a low, middle or high figure is on the wrong side of another one. */
+export function inOrder(deal: Deal, ...keys: [low: FigureKey, middle: FigureKey, high: FigureKey]): boolean {
+  const known = keys.map((k) => deal.figures[k].value).filter((v) => v !== null)
+  return known.every((v, i) => i === 0 || v >= known[i - 1]!)
+}
 
 /** Facts that hold a deal at "Check first". The lender's permission is tracked by the calculator itself. */
 export function openFacts(deal: Deal): FactId[] {
@@ -296,16 +350,22 @@ export function openFacts(deal: Deal): FactId[] {
   }
   const open: FactId[] = []
   if (deal.photoIds.length === 0) open.push('photos')
-  if (shaky(arvKey(deal))) open.push('value')
-  if (shaky(rentKey(deal))) open.push('rent')
+  if (shaky(arvKey(deal)) || !inOrder(deal, 'arvLow', 'arvMiddle', 'arvHigh')) open.push('value')
+  if (shaky(rentKey(deal)) || !inOrder(deal, 'rentLow', 'rentMiddle', 'rentHigh')) open.push('rent')
   if (shaky('renovation')) open.push('renovation')
   if (shaky('taxesMonthly')) open.push('taxes')
   if (shaky('insuranceMonthly')) open.push('insurance')
+  // $0 is a fine answer here. A blank one is left out of the numbers, so it must not pass unnoticed.
+  if (deal.figures.otherMonthly.value === null) open.push('other')
+  if (shaky('holdingMonthly')) open.push('holding')
   if (deal.loans.first.status === 'unverified') open.push('first_loan_terms')
   if (deal.secondKind !== 'none' && deal.loans.second.status === 'unverified') open.push('second_loan_terms')
   if (deal.loans.refinance.status === 'unverified') open.push('refinance_terms')
-  for (const c of CHECKS)
-    if (c.when === 'before_offer' && deal.checks[c.id].status !== 'clear') open.push(`check:${c.id}`)
+  for (const { id, when } of CHECKS) {
+    const { status } = deal.checks[id]
+    if (status === 'problem') open.push(`problem:${id}`)
+    else if (when === 'before_offer' && status !== 'clear') open.push(`check:${id}`)
+  }
   return open
 }
 
@@ -316,11 +376,17 @@ export interface WhatIf {
   renovation: number
   rent: number
   refiRate: number
+  secondKind: SecondLoanKind
+  secondHoldsReserve: boolean
 }
 
-/** Saves slider values. They never inherit the source of the number they replace. */
-export function applyWhatIf(deal: Deal, w: WhatIf, today: string): Deal {
-  const changed = (key: FigureKey, value: number) => deal.figures[key].value !== value
+/** The deal with slider values in it. They never inherit the source of the number they replace. */
+export function applyWhatIf(deal: Deal, w: Partial<WhatIf>, today: string): Deal {
+  if (w.secondKind !== undefined) deal = changeSecondLoan(deal, w.secondKind, today)
+  if (w.secondHoldsReserve !== undefined && w.secondHoldsReserve !== deal.secondHoldsReserve)
+    deal = { ...deal, secondHoldsReserve: w.secondHoldsReserve }
+  const changed = (key: FigureKey, value: number | undefined): value is number =>
+    value !== undefined && deal.figures[key].value !== value
   let next = deal
   if (changed('price', w.price)) next = setFigure(next, 'price', w.price, 'my_offer', today)
   if (changed('renovation', w.renovation)) next = setFigure(next, 'renovation', w.renovation, 'what_if', today)
@@ -336,14 +402,14 @@ export function applyWhatIf(deal: Deal, w: WhatIf, today: string): Deal {
 
 export function stepDone(deal: Deal, step: StepId, settings: Settings): boolean {
   const i = toDraftInputs(deal, settings)
-  const known = (...values: (number | null)[]) => values.every((v) => v !== null)
+  const known = (...keys: (keyof PlanInputs)[]) => keys.every((key) => isKnown(key, i[key]))
   switch (step) {
     case 'value':
-      return known(i.price, i.arv)
+      return known('price', 'arv')
     case 'rent':
-      return known(i.rent, i.taxesMonthly, i.insuranceMonthly)
+      return known('rent', 'taxesMonthly', 'insuranceMonthly')
     case 'repairs':
-      return known(i.renovation, i.contingencyPct, i.monthsToRefinance, i.holdingMonthly)
+      return known('renovation', 'contingencyPct', 'monthsToRefinance', 'holdingMonthly')
     case 'funding':
     case 'refinance':
       return deal.reviewed.includes(step)

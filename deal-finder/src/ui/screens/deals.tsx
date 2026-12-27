@@ -8,11 +8,11 @@ import type { Settings } from '@/data/settings'
 import { addDeal, addPhotos, newId, useApp } from '@/data/store'
 import { money, todayIso, webLink } from '@/format'
 import { Icon, Marble, Rowhouse } from '../art'
-import { AREA_NAMES, STEP_NAMES } from '../copy'
+import { APP_NAME, AREA_NAMES, STEP_NAMES, paysOffName } from '../copy'
 import { Button, Chips, NumberField, VerdictBadge } from '../parts'
 import { shrinkPhoto } from '../photos'
-import { go, toHash } from '../router'
-import { missingSentence } from '../verdict'
+import { go, goInstead, toHash } from '../router'
+import { missingSentence, priceLine } from '../verdict'
 import { Flow } from '../flow'
 
 const ORDER: Record<Verdict, number> = { go: 0, check_first: 1, negotiate: 2, pass: 4 }
@@ -30,7 +30,7 @@ export function DealsScreen() {
         <Marble size={190} />
         <h1>Which house are you looking at?</h1>
         <p>
-          Enter what you know. Stoop tells you whether one loan can pay back everything you borrow, and whether the rent can
+          Enter what you know. {APP_NAME} tells you whether one loan can pay back everything you borrow, and whether the rent can
           carry it.
         </p>
         <Button icon="plus" onClick={() => go({ screen: 'add' })}>
@@ -70,7 +70,6 @@ function DealCard({ deal, a, settings }: { deal: Deal; a: Assessment; settings: 
   const { photos } = useApp()
   const photo = deal.photoIds.map((id) => photos[id]).find(Boolean)
   const next = STEPS.find((s) => !stepDone(deal, s, settings))
-  const { price } = deal.figures
   return (
     <a className={`deal ${deal.decision?.choice === 'walk_away' ? 'deal-left' : ''}`} href={toHash({ screen: 'deal', id: deal.id })}>
       <div className="deal-photo">
@@ -82,7 +81,7 @@ function DealCard({ deal, a, settings }: { deal: Deal; a: Assessment; settings: 
         <div className="deal-head">
           <div>
             <h2>{deal.address}</h2>
-            <p>{price.value === null ? 'No price yet' : money(price.value)}</p>
+            <p>{priceLine(deal)}</p>
           </div>
           {a.status === 'complete' ? <VerdictBadge verdict={a.verdict} /> : <span className="verdict verdict-open">In progress</span>}
         </div>
@@ -97,10 +96,10 @@ function DealCard({ deal, a, settings }: { deal: Deal; a: Assessment; settings: 
               <dd>{money(a.expected.monthlyProfit)}</dd>
             </div>
             <div>
-              <dt>Pays off both loans</dt>
-              <dd className={a.expected.leftOver >= 0 ? 'yes' : 'no'}>
-                <Icon name={a.expected.leftOver >= 0 ? 'check' : 'stop'} size={16} />
-                {a.expected.leftOver >= 0 ? 'Yes' : 'No'}
+              <dt>{paysOffName(deal.secondKind)}</dt>
+              <dd className={a.expected.paysOffLoans ? 'yes' : 'no'}>
+                <Icon name={a.expected.paysOffLoans ? 'check' : 'stop'} size={16} />
+                {a.expected.paysOffLoans ? 'Yes' : 'No'}
               </dd>
             </div>
           </dl>
@@ -140,7 +139,7 @@ export function AddDealScreen() {
     if (price !== null) deal = setFigure(deal, 'price', price, 'asking', today)
     addDeal(deal)
     addPhotos(deal.id, photos)
-    go({ screen: 'deal', id: deal.id })
+    goInstead({ screen: 'deal', id: deal.id })
   }
 
   return (

@@ -1,35 +1,61 @@
 'use client'
 
-import { evaluatePlan, monthsUntilRefinance, type LenderPermission, type SecondLoanKind } from '@/engine'
-import { STEPS, assessDeal, stepDone, type Deal, type StepId } from '@/data/deal'
+import { evaluatePlan, exceeds, monthsUntilRefinance, type LenderPermission, type SecondLoanKind } from '@/engine'
+import { STEPS, assessDeal, changeSecondLoan, stepDone, type Deal, type StepId } from '@/data/deal'
 import type { Settings } from '@/data/settings'
 import { updateDeal } from '@/data/store'
-import { money, number } from '@/format'
+import { money, number, todayIso } from '@/format'
 import { SECOND_KINDS } from '../copy'
 import { FigureInput, LoanSource, RangeInput } from '../figure-input'
 import { Flow, type Question } from '../flow'
 import { Choices } from '../parts'
-import { go } from '../router'
+import { go, goInstead } from '../router'
 
 type FlowStep = Exclude<StepId, 'checks' | 'decision'>
 
-export function StepScreen({ deal, step, settings }: { deal: Deal; step: FlowStep; settings: Settings }) {
-  const questions = { value: valueQuestions, rent: rentQuestions, repairs: repairQuestions, funding: fundingQuestions, refinance: refinanceQuestions }[step]
+const QUESTIONS: Record<FlowStep, (deal: Deal, settings: Settings) => Question[]> = {
+  value: valueQuestions,
+  rent: rentQuestions,
+  repairs: repairQuestions,
+  funding: fundingQuestions,
+  refinance: refinanceQuestions,
+}
+
+/** All questions of a step, or just the one the address points at, which then returns to where I came from. */
+export function StepScreen({
+  deal,
+  step,
+  question,
+  settings,
+}: {
+  deal: Deal
+  step: FlowStep
+  question?: string
+  settings: Settings
+}) {
+  const questions = QUESTIONS[step](deal, settings)
+  const only = questions.find((q) => q.id === question)
   const finish = () => {
+    if (only) return window.history.length > 1 ? window.history.back() : goInstead({ screen: 'deal', id: deal.id })
     updateDeal(deal.id, (d) => (d.reviewed.includes(step) ? d : { ...d, reviewed: [...d.reviewed, step] }))
-    if (step === 'refinance') go({ screen: 'one-loan', id: deal.id })
+    if (step === 'refinance') goInstead({ screen: 'one-loan', id: deal.id })
     else {
       const next = STEPS.slice(STEPS.indexOf(step) + 1).find((s) => !stepDone(deal, s, settings))
-      go(next && next !== 'decision' ? { screen: 'step', id: deal.id, step: next } : { screen: 'deal', id: deal.id })
+      goInstead(next && next !== 'decision' ? { screen: 'step', id: deal.id, step: next } : { screen: 'deal', id: deal.id })
     }
   }
   return (
     <Flow
-      key={step}
-      questions={questions(deal, settings)}
+      key={`${step} ${question}`}
+      questions={only ? [only] : questions}
       onDone={finish}
       onExit={() => go({ screen: 'deal', id: deal.id })}
-      doneLabel={step === 'refinance' ? 'See the one loan' : 'Continue'}
+      doneLabel={only ? 'Done' : step === 'refinance' ? 'See the one loan' : 'Continue'}
+      label={
+        <>
+          {deal.isDemo && <span className="demo">Demo</span>} {deal.address}
+        </>
+      }
     />
   )
 }
@@ -42,7 +68,18 @@ function valueQuestions(deal: Deal): Question[] {
     {
       id: 'price',
       title: 'What would you pay for it?',
-      body: <FigureInput deal={deal} figure="price" big sources={['asking', 'my_offer', 'guess']} />,
+      body: (
+        <FigureInput
+          deal={deal}
+          figure="price"
+          big
+          sources={['asking', 'my_offer']}
+          between={
+            deal.askingPrice !== null &&
+            deal.askingPrice !== i.price.value && <p className="answer">The seller asks {money(deal.askingPrice)}</p>
+          }
+        />
+      ),
       ready: i.price.value !== null && i.price.value > 0,
       skip: LATER,
     },
@@ -219,7 +256,6 @@ function fundingQuestions(deal: Deal, settings: Settings): Question[] {
       title: 'What does the hard money lender offer?',
       body: (
         <>
-          <LoanSource deal={deal} loan="first" />
           <div className="rows">
             <FigureInput deal={deal} figure="firstPctOfPrice" />
             <FigureInput deal={deal} figure="firstPctOfRenovation" />
@@ -230,6 +266,7 @@ function fundingQuestions(deal: Deal, settings: Settings): Question[] {
             <FigureInput deal={deal} figure="firstExtensionPct" optional />
             <FigureInput deal={deal} figure="closingCostPct" />
           </div>
+          <LoanSource deal={deal} loan="first" />
         </>
       ),
       ready: known('firstPctOfPrice', 'firstPctOfRenovation', 'firstRate', 'firstPointsPct', 'firstFees', 'closingCostPct'),
@@ -243,7 +280,7 @@ function fundingQuestions(deal: Deal, settings: Settings): Question[] {
           label="Second source of money"
           options={(Object.keys(SECOND_KINDS) as SecondLoanKind[]).map((id) => ({ id, ...SECOND_KINDS[id] }))}
           value={deal.secondKind}
-          onChange={(secondKind) => set({ secondKind })}
+          onChange={(kind) => updateDeal(deal.id, (d) => changeSecondLoan(d, kind, todayIso()))}
         />
       ),
       ready: true,
@@ -252,15 +289,15 @@ function fundingQuestions(deal: Deal, settings: Settings): Question[] {
   if (deal.secondKind !== 'none')
     questions.push(
       {
-        id: 'second-terms',
+        id: 'cost',
         title: `What does the ${deal.secondKind === 'gap' ? 'gap lender' : 'second loan'} cost?`,
         body: (
           <>
-            <LoanSource deal={deal} loan="second" />
             <div className="rows">
               <FigureInput deal={deal} figure="secondRate" />
               <FigureInput deal={deal} figure="secondFeePct" />
             </div>
+            <LoanSource deal={deal} loan="second" />
           </>
         ),
         ready: known('secondRate', 'secondFeePct'),
@@ -301,7 +338,12 @@ function ReserveChoice({ deal, settings }: { deal: Deal; settings: Settings }) {
   const withPlan = (secondHoldsReserve: boolean) =>
     a.status === 'complete' ? evaluatePlan({ ...a.inputs, secondHoldsReserve }) : null
   const now = a.status === 'complete' ? a.expected : null
-  const over = now !== null && (now.myCash > totalFromMe + 0.5 || now.myMonthly > monthlyFromMe + 0.5)
+  const over = now === null ? [] : [
+    ...(exceeds(now.myMonthly, monthlyFromMe)
+      ? [`It asks for ${money(now.myMonthly)} a month. Your limit is ${money(monthlyFromMe)}.`]
+      : []),
+    ...(exceeds(now.myCash, totalFromMe) ? [`That is over your total limit of ${money(totalFromMe)}.`] : []),
+  ]
   return (
     <>
       {deal.secondKind !== 'none' && (
@@ -320,14 +362,10 @@ function ReserveChoice({ deal, settings }: { deal: Deal; settings: Settings }) {
         />
       )}
       {now ? (
-        <div className={`cash-needed ${over ? 'is-over' : 'is-within'}`} aria-live="polite">
+        <div className={`cash-needed ${over.length > 0 ? 'is-over' : 'is-within'}`} aria-live="polite">
           <span>My cash needed</span>
           <strong>{money(now.myCash)}</strong>
-          <span>
-            {over
-              ? `Over your limits of ${money(monthlyFromMe)} a month and ${money(totalFromMe)} in total. It asks for ${money(now.myMonthly)} a month.`
-              : 'Within your limits.'}
-          </span>
+          <span>{over.length > 0 ? over.join(' ') : 'Within your limits.'}</span>
           {now.reserveCannotBeBorrowed && holds && (
             <span>The second loan costs too much to cover its own payments for this long.</span>
           )}
@@ -352,7 +390,6 @@ function refinanceQuestions(deal: Deal): Question[] {
       hint: 'This one loan replaces the others.',
       body: (
         <>
-          <LoanSource deal={deal} loan="refinance" />
           <div className="rows">
             <FigureInput deal={deal} figure="refiMaxLtv" />
             <FigureInput deal={deal} figure="refiRate" />
@@ -361,6 +398,7 @@ function refinanceQuestions(deal: Deal): Question[] {
             <FigureInput deal={deal} figure="refiMinCoverage" />
             <FigureInput deal={deal} figure="monthsWaiting" />
           </div>
+          <LoanSource deal={deal} loan="refinance" />
         </>
       ),
       ready: (['refiMaxLtv', 'refiRate', 'refiYears', 'refiCostPct', 'refiMinCoverage', 'monthsWaiting'] as const).every(
@@ -368,7 +406,7 @@ function refinanceQuestions(deal: Deal): Question[] {
       ),
     },
     {
-      id: 'plan-b',
+      id: 'sell',
       title: 'And if you had to sell instead?',
       hint: 'If the refinance is refused, you would sell. This covers the agent, transfer taxes and closing.',
       body: <FigureInput deal={deal} figure="sellCostPct" big />,

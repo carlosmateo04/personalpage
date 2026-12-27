@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Button, IconButton } from './parts'
+import { questionIn, useQuestion, withQuestion } from './router'
 
 export interface Question {
   id: string
@@ -20,23 +21,53 @@ export function Flow({
   onDone,
   onExit,
   doneLabel = 'Continue',
+  label,
 }: {
   questions: Question[]
+  /** Should replace this screen, so Back does not return to an answered question. */
   onDone: () => void
   onExit?: () => void
   doneLabel?: string
+  /** What the questions are about. */
+  label?: ReactNode
 }) {
-  const [at, setAt] = useState(0)
+  const inAddress = useQuestion()
   const heading = useRef<HTMLHeadingElement>(null)
-  const index = Math.min(at, questions.length - 1)
+  /** The last question, kept on screen while the address already walks back over the earlier ones. */
+  const leavingFrom = useRef<number | null>(null)
+  const at = leavingFrom.current ?? inAddress
+  // A question cannot be reached past one that must be answered, for example after a reload emptied it.
+  const blocked = questions.findIndex((q) => !q.ready && !q.skip)
+  const index = Math.max(0, Math.min(at, blocked === -1 ? questions.length - 1 : blocked))
   const q = questions[index]!
   const last = index === questions.length - 1
-  const forward = () => (last ? onDone() : setAt(index + 1))
 
   useEffect(() => {
     window.scrollTo(0, 0)
     heading.current?.focus({ preventScroll: true })
   }, [q.id])
+
+  const show = (question: number) => {
+    window.location.hash = withQuestion(window.location.hash, question)
+  }
+  const back = () => (inAddress === index ? window.history.back() : show(index - 1))
+  const forward = () => {
+    if (!last) return show(index + 1)
+    if (leavingFrom.current !== null) return
+    leavingFrom.current = index
+    if (inAddress !== index || index === 0) return onDone()
+    // Walk back over the earlier questions first, so Back from the next screen leaves them all behind.
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      window.removeEventListener('hashchange', finish)
+      onDone()
+    }
+    window.addEventListener('hashchange', finish)
+    window.history.go(-index)
+    setTimeout(finish, 600)
+  }
 
   return (
     <form
@@ -48,7 +79,7 @@ export function Flow({
     >
       <header className="flow-top">
         {index > 0 ? (
-          <IconButton name="back" label="Previous question" onClick={() => setAt(index - 1)} />
+          <IconButton name="back" label="Previous question" onClick={back} />
         ) : onExit ? (
           <IconButton name="close" label="Close" onClick={onExit} />
         ) : (
@@ -64,6 +95,7 @@ export function Flow({
         >
           <i style={{ width: `${((index + 1) / questions.length) * 100}%` }} />
         </div>
+        {label && <p className="flow-label">{label}</p>}
       </header>
       <main key={q.id} className="flow-main">
         <h1 ref={heading} tabIndex={-1}>

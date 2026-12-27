@@ -4,12 +4,14 @@ import {
   FIGURES,
   applyWhatIf,
   assessDeal,
+  changeSecondLoan,
   figureOrigin,
   newDeal,
   openFacts,
   setFigure,
   stepDone,
   toDraftInputs,
+  typeFigure,
   type Deal,
 } from './deal'
 import { demoDeal } from './demo'
@@ -27,6 +29,8 @@ function confirmed(): Deal {
   d = setFigure(d, 'renovation', 45_000, 'signed_bid', today)
   d = setFigure(d, 'taxesMonthly', 270, 'tax_record', today)
   d = setFigure(d, 'insuranceMonthly', 110, 'quote', today)
+  d = setFigure(d, 'otherMonthly', 0, 'guess', today)
+  d = setFigure(d, 'holdingMonthly', 400, 'bills', today)
   const quoted = { lender: 'A lender', status: 'quoted' as const, date: today }
   d = { ...d, loans: { first: quoted, second: quoted, refinance: quoted } }
   const checks = Object.fromEntries(
@@ -113,12 +117,24 @@ describe('facts that still need confirming', () => {
     ['renovation', (d: Deal): Deal => setFigure(d, 'renovation', 45_000, 'guess', today)],
     ['taxes', (d: Deal): Deal => setFigure(d, 'taxesMonthly', 270, 'guess', today)],
     ['insurance', (d: Deal): Deal => setFigure(d, 'insuranceMonthly', 110, 'guess', today)],
+    ['holding', (d: Deal): Deal => setFigure(d, 'holdingMonthly', 400, 'guess', today)],
+    ['other', (d: Deal): Deal => setFigure(d, 'otherMonthly', null, 'default', today)],
+    ['value', (d: Deal): Deal => setFigure(d, 'arvHigh', 260_000, 'renovated_sales', today)],
+    ['rent', (d: Deal): Deal => setFigure(d, 'rentLow', 2_400, 'comparable_rentals', today)],
     ['first_loan_terms', (d: Deal): Deal => ({ ...d, loans: { ...d.loans, first: { ...d.loans.first, status: 'unverified' } } })],
     ['second_loan_terms', (d: Deal): Deal => ({ ...d, loans: { ...d.loans, second: { ...d.loans.second, status: 'unverified' } } })],
     ['refinance_terms', (d: Deal): Deal => ({ ...d, loans: { ...d.loans, refinance: { ...d.loans.refinance, status: 'unverified' } } })],
     ['check:ground_rent', (d: Deal): Deal => ({ ...d, checks: { ...d.checks, ground_rent: { status: 'not_checked', note: '', date: today } } })],
+    [
+      'check:refinance_lender',
+      (d: Deal): Deal => ({ ...d, checks: { ...d.checks, refinance_lender: { status: 'not_checked', note: '', date: today } } }),
+    ],
     ['check:lead', (d: Deal): Deal => ({ ...d, checks: { ...d.checks, lead: { status: 'needs_person', note: '', date: today } } })],
-    ['check:lead', (d: Deal): Deal => ({ ...d, checks: { ...d.checks, lead: { status: 'problem', note: '', date: today } } })],
+    ['problem:lead', (d: Deal): Deal => ({ ...d, checks: { ...d.checks, lead: { status: 'problem', note: '', date: today } } })],
+    [
+      'problem:title_search',
+      (d: Deal): Deal => ({ ...d, checks: { ...d.checks, title_search: { status: 'problem', note: '', date: today } } }),
+    ],
   ])('%s is named when it is not confirmed', (fact, change) => {
     expect(openFacts(change(confirmed()))).toEqual([fact])
   })
@@ -173,6 +189,25 @@ describe('what-if sliders', () => {
     expect(openFacts(d).sort()).toEqual(['refinance_terms', 'renovation', 'rent'])
   })
 
+  test('an invented rent never shows Go on the strength of the lease it replaced', () => {
+    const roomy = { ...settings, limits: { ...settings.limits, monthlyFromMe: 2_000, totalFromMe: 20_000, stressReserve: 40_000 } }
+    const live = (moves: Parameters<typeof applyWhatIf>[1]) => {
+      const a = assessDeal(applyWhatIf(confirmed(), moves, today), roomy)
+      return a.status === 'complete' && a.verdict
+    }
+    expect(live({})).toBe('go')
+    expect(live({ price: 78_000 })).toBe('go')
+    expect(live({ rent: 3_300 })).toBe('check_first')
+    expect(live({ refiRate: 0.06 })).toBe('check_first')
+  })
+
+  test('can change what the down payment loan covers', () => {
+    expect(applyWhatIf(confirmed(), { secondHoldsReserve: true }, today).secondHoldsReserve).toBe(true)
+    const without = applyWhatIf(confirmed(), { secondKind: 'none' }, today)
+    expect(without.secondKind).toBe('none')
+    expect(without.lenderPermission).toBe('not_confirmed')
+  })
+
   test('leaves untouched numbers and their sources alone', () => {
     const before = confirmed()
     const d = applyWhatIf(before, { price: 78_000, renovation: 45_000, rent: 2_300, refiRate: 0.07 }, today)
@@ -188,7 +223,95 @@ describe('what-if sliders', () => {
   })
 })
 
+describe('typing over a number', () => {
+  const later = '2027-01-15'
+
+  test('a confirmed source does not carry over to the new number', () => {
+    const before = confirmed()
+    const d = typeFigure(before, 'renovation', 30_000, later, before.figures.renovation)
+    expect(d.figures.renovation).toEqual({ value: 30_000, source: 'guess', date: later })
+    expect(openFacts(d)).toEqual(['renovation'])
+  })
+
+  test('typing the old number again brings its source and date back', () => {
+    const before = confirmed()
+    const settled = before.figures.renovation
+    const d = typeFigure(typeFigure(before, 'renovation', 4_500, later, settled), 'renovation', 45_000, later, settled)
+    expect(d.figures.renovation).toEqual(settled)
+  })
+
+  test('a source picked while the box was empty stays for the number typed next', () => {
+    const empty = setFigure(blank(), 'renovation', null, 'signed_bid', today)
+    let d = typeFigure(empty, 'renovation', 4, today, empty.figures.renovation)
+    d = typeFigure(d, 'renovation', 45_000, today, empty.figures.renovation)
+    expect(d.figures.renovation.source).toBe('signed_bid')
+  })
+
+  test('a planning default I type over becomes my guess', () => {
+    const d = typeFigure(blank(), 'vacancyPct', 0.05, today, blank().figures.vacancyPct)
+    expect(d.figures.vacancyPct.source).toBe('guess')
+  })
+
+  test("a new loan term is not the lender's quote any more", () => {
+    const before = confirmed()
+    const d = typeFigure(before, 'refiRate', 0.05, later, before.figures.refiRate)
+    expect(d.loans.refinance).toEqual({ lender: 'A lender', status: 'unverified', date: later })
+    expect(d.loans.first).toEqual(before.loans.first)
+  })
+
+  test('the same number changes nothing', () => {
+    const before = confirmed()
+    expect(typeFigure(before, 'refiRate', 0.07, later, before.figures.refiRate)).toBe(before)
+  })
+})
+
+describe('the asking price', () => {
+  test('is kept when I plan with a lower offer', () => {
+    let d = setFigure(blank(), 'price', 150_000, 'asking', today)
+    d = typeFigure(d, 'price', 44_000, today, d.figures.price)
+    expect(d.figures.price).toEqual({ value: 44_000, source: 'my_offer', date: today })
+    expect(d.askingPrice).toBe(150_000)
+    expect(applyWhatIf(d, { price: 40_000 }, today).askingPrice).toBe(150_000)
+  })
+
+  test('sets the floor for a realistic offer', () => {
+    const strict = { ...settings, limits: { ...settings.limits, lowestOfferPct: 0.4 } }
+    const at = (d: Deal) => {
+      const a = assessDeal({ ...d, secondHoldsReserve: true }, strict)
+      return a.status === 'complete' && a.verdict
+    }
+    const asking = setFigure(confirmed(), 'price', 100_000, 'asking', today)
+    expect(at(asking)).toBe('negotiate')
+    expect(at({ ...asking, askingPrice: 150_000 })).toBe('pass')
+  })
+})
+
+describe('changing where the down payment comes from', () => {
+  test('starts the new loan unverified, unnamed and not yet allowed', () => {
+    const before = { ...confirmed(), checks: { ...confirmed().checks } }
+    before.checks.lender_approval = { status: 'clear', note: 'Letter of Dec 3', date: today }
+    const d = changeSecondLoan(before, 'private', today)
+    expect(d.secondKind).toBe('private')
+    expect(d.loans.second).toEqual({ lender: '', status: 'unverified', date: today })
+    expect(d.lenderPermission).toBe('not_confirmed')
+    expect(d.checks.lender_approval).toEqual({ status: 'not_checked', note: 'Letter of Dec 3', date: today })
+    expect(d.checks.refinance_lender.status).toBe('not_checked')
+    expect(d.loans.first).toEqual(before.loans.first)
+  })
+
+  test('picking the same one again changes nothing', () => {
+    const before = confirmed()
+    expect(changeSecondLoan(before, 'gap', today)).toBe(before)
+  })
+})
+
 describe('steps on the path', () => {
+  test('a price of $0 is not an answer', () => {
+    let d = setFigure(blank(), 'price', 0, 'asking', today)
+    d = setFigure(d, 'arvMiddle', 270_000, 'renovated_sales', today)
+    expect(stepDone(d, 'value', settings)).toBe(false)
+  })
+
   test('fill in when their figures are known', () => {
     let d = blank()
     expect(stepDone(d, 'value', settings)).toBe(false)
@@ -210,5 +333,13 @@ describe('steps on the path', () => {
 
   test('checks stay open while the lender has not allowed the second loan', () => {
     expect(stepDone({ ...confirmed(), lenderPermission: 'not_confirmed' }, 'checks', settings)).toBe(false)
+  })
+})
+
+describe('starting values', () => {
+  test('a new house starts from a refinance rate lenders were quoting, not the 7% of the worked example', () => {
+    const d = newDeal({ id: 'a1', address: '1 Main St', area: 'baltimore_city' }, settings, today)
+    expect(d.figures.refiRate.value).toBe(0.079)
+    expect(demoDeal(80_000, today).figures.refiRate.value).toBe(0.07)
   })
 })

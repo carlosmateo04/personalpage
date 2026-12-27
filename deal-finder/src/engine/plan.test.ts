@@ -182,3 +182,12 @@ describe('loan payments', () => {
     expect(loanForPayment(monthlyPayment(123_456, 0.0825, 30), 0.0825, 30)).toBeCloseTo(123_456, 4)
   })
 })
+
+describe('when the rent cannot carry any loan', () => {
+  test('the limits stop at zero instead of going negative', () => {
+    const r = evaluatePlan(workedExample(80_000, { rent: 500 }))
+    expect(r.coverageLimit).toBe(0)
+    expect(r.cashFlowLimit).toBe(0)
+    expect(r.newLoan).toBe(0)
+  })
+})

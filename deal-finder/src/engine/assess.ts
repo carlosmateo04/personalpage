@@ -7,7 +7,7 @@ import {
   type SaleResult,
   type StressResult,
 } from './scenarios'
-import type { DraftInputs, PlanInputs, PlanResult } from './types'
+import type { DraftInputs, PlanInputs, PlanResult, SecondLoanKind } from './types'
 
 export interface Limits {
   /** The most I will ever pay per month. */
@@ -33,13 +33,16 @@ export type Failure =
 
 export interface Fix {
   price: number
+  secondKind: SecondLoanKind
   secondHoldsReserve: boolean
-  /** True when the plan must change who holds the reserve, not only the price. */
+  /** True when the funding plan must change too, not only the price. */
   changesPlan: boolean
 }
 
 export interface AssessRequest {
   inputs: DraftInputs
+  /** What the seller asks. The lowest realistic offer is measured from this, not from my own offer. */
+  askingPrice?: number | null
   limits: Limits
   /** Does the first lender allow the borrowed down payment? */
   permission: LenderPermission
@@ -77,7 +80,8 @@ const MUST_BE_POSITIVE = new Set<keyof PlanInputs>([
   'refiMinCoverage',
 ])
 
-function isKnown(key: keyof PlanInputs, value: DraftInputs[keyof PlanInputs]): boolean {
+/** Whether a figure holds a usable answer. A price, value or rent of $0 is not one. */
+export function isKnown(key: keyof PlanInputs, value: DraftInputs[keyof PlanInputs]): boolean {
   if (typeof value !== 'number') return value !== null
   if (!Number.isFinite(value) || value < 0) return false
   return value > 0 || !MUST_BE_POSITIVE.has(key)
@@ -100,13 +104,13 @@ function findFailures(expected: PlanResult, stress: StressResult, limits: Limits
   if (expected.leftOver < 0) failures.push('short_at_refinance')
   if (exceeds(expected.myMonthly, limits.monthlyFromMe)) failures.push('over_monthly_limit')
   if (exceeds(expected.myCash, limits.totalFromMe)) failures.push('over_total_limit')
-  if (stress.shortfall > limits.stressReserve) failures.push('over_stress_reserve')
+  if (exceeds(stress.shortfall, limits.stressReserve)) failures.push('over_stress_reserve')
   return failures
 }
 
-/** Ignores rounding dust far below one cent. */
-function exceeds(amount: number, limit: number): boolean {
-  return amount - limit > 1e-6
+/** Compares whole dollars, as shown on screen, so hidden cents never decide. */
+export function exceeds(amount: number, limit: number): boolean {
+  return Math.round(amount) > Math.round(limit)
 }
 
 function numbersWork(inputs: PlanInputs, limits: Limits): boolean {
@@ -127,20 +131,39 @@ function highestPrice(passes: (price: number) => boolean, ceiling: number): numb
   return works
 }
 
-function findFix(inputs: PlanInputs, limits: Limits): Fix | null {
-  const lowest = inputs.price * limits.lowestOfferPct
-  const arrangements = inputs.secondKind === 'none' ? [false] : [inputs.secondHoldsReserve, !inputs.secondHoldsReserve]
+type Arrangement = Pick<PlanInputs, 'secondKind' | 'secondHoldsReserve'>
+
+function findFix(inputs: PlanInputs, arrangements: Arrangement[], limits: Limits, lowestOffer: number): Fix | null {
   let best: Fix | null = null
-  for (const secondHoldsReserve of arrangements) {
-    const price = highestPrice((p) => numbersWork({ ...inputs, price: p, secondHoldsReserve }, limits), inputs.price)
-    if (price === null || price < lowest) continue
-    if (best === null || price > best.price)
-      best = { price, secondHoldsReserve, changesPlan: secondHoldsReserve !== inputs.secondHoldsReserve }
+  for (const arrangement of arrangements) {
+    const price = highestPrice((p) => numbersWork({ ...inputs, ...arrangement, price: p }, limits), inputs.price)
+    if (price === null || price < lowestOffer) continue
+    if (best === null || price > best.price) best = { price, ...arrangement, changesPlan: arrangement !== arrangements[0] }
   }
   return best
 }
 
-export function assess({ inputs: draft, limits, permission, open }: AssessRequest): Assessment {
+/** The current plan first, then the ways it could be changed without naming a new lender. */
+function arrangementsToTry({ secondKind, secondHoldsReserve }: PlanInputs): Arrangement[] {
+  const current = { secondKind, secondHoldsReserve }
+  return secondKind === 'none' ? [current] : [current, { secondKind, secondHoldsReserve: !secondHoldsReserve }]
+}
+
+/** The first lender said no, so the only plan left without finding a new source is paying the down payment myself. */
+function fixWithoutSecondLoan(inputs: PlanInputs, limits: Limits, lowestOffer: number): Fix | null {
+  const fix = findFix(inputs, [{ secondKind: 'none', secondHoldsReserve: false }], limits, lowestOffer)
+  return fix && { ...fix, changesPlan: true }
+}
+
+function highestPriceReturningCash(inputs: PlanInputs, fix: Fix | null): number | null {
+  const search = (plan: PlanInputs) =>
+    highestPrice((price) => evaluatePlan({ ...plan, price }).leftOver >= 0, Math.max(inputs.price, inputs.arv * 2))
+  const current = search(inputs)
+  // The suggested plan can allow a higher price than the current one. Then this price belongs to that plan too.
+  return fix && (current === null || fix.price > current) ? search({ ...inputs, secondHoldsReserve: fix.secondHoldsReserve }) : current
+}
+
+export function assess({ inputs: draft, askingPrice, limits, permission, open }: AssessRequest): Assessment {
   const checked = complete(draft)
   if ('missing' in checked) return { status: 'incomplete', missing: checked.missing }
   const { inputs } = checked
@@ -151,11 +174,15 @@ export function assess({ inputs: draft, limits, permission, open }: AssessReques
   const borrowsDownPayment = inputs.secondKind !== 'none'
   const forbidden = borrowsDownPayment && permission === 'no'
   const permissionOpen = borrowsDownPayment && permission === 'not_confirmed'
-  const fix = forbidden || failures.length === 0 ? null : findFix(inputs, limits)
+  const lowestOffer = (askingPrice ?? inputs.price) * limits.lowestOfferPct
+  const fix = forbidden
+    ? fixWithoutSecondLoan(inputs, limits, lowestOffer)
+    : failures.length > 0
+      ? findFix(inputs, arrangementsToTry(inputs), limits, lowestOffer)
+      : null
 
   let verdict: Verdict
-  if (forbidden) verdict = 'pass'
-  else if (failures.length > 0) verdict = fix ? 'negotiate' : 'pass'
+  if (forbidden || failures.length > 0) verdict = fix ? 'negotiate' : 'pass'
   else if (permissionOpen || open.length > 0) verdict = 'check_first'
   else verdict = 'go'
 
@@ -170,10 +197,7 @@ export function assess({ inputs: draft, limits, permission, open }: AssessReques
     stress,
     delay: delayedRefinance(inputs, expected),
     sale: sellInstead(inputs, expected),
-    highestPriceReturningCash: highestPrice(
-      (price) => evaluatePlan({ ...inputs, price }).leftOver >= 0,
-      Math.max(inputs.price, inputs.arv * 2),
-    ),
+    highestPriceReturningCash: highestPriceReturningCash(inputs, forbidden ? null : fix),
     fix,
   }
 }

@@ -1,17 +1,18 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { exceeds } from '@/engine'
 import { CHECKS } from '@/data/checks'
-import { assessDeal, setFigure, type Deal, type Decision } from '@/data/deal'
+import { applyWhatIf, assessDeal, type Deal, type Decision } from '@/data/deal'
 import type { Settings } from '@/data/settings'
 import { updateDeal } from '@/data/store'
 import { day, money, todayIso } from '@/format'
 import { Icon, Marble, type Mood } from '../art'
-import { CHECK_TEXT, VERDICTS } from '../copy'
+import { CHECK_TEXT, VERDICTS, leftOverName, paysOffName } from '../copy'
 import { Explainable, Figure } from '../explain'
 import { Button, Confetti, VerdictBadge } from '../parts'
 import { go } from '../router'
-import { PriceCeilings, missingSentence, verdictSentence } from '../verdict'
+import { LenderAllows, PriceCeilings, missingSentence, priceLine, stressScenario, verdictSentence } from '../verdict'
 import { FailureList, TopBar } from './one-loan'
 
 const MOODS: Record<string, Mood> = { go: 'cheer', negotiate: 'thinking', check_first: 'thinking', pass: 'stop' }
@@ -20,6 +21,16 @@ export function DecisionScreen({ deal, settings }: { deal: Deal; settings: Setti
   const a = assessDeal(deal, settings)
   const [justLeft, setJustLeft] = useState(false)
   const back = () => go({ screen: 'deal', id: deal.id })
+  const left = deal.decision?.choice === 'walk_away'
+  // Deciding swaps the whole screen, so the focus moves to its new headline.
+  const headline = useRef<HTMLHeadingElement>(null)
+  const wasLeft = useRef(left)
+  useEffect(() => {
+    if (wasLeft.current === left) return
+    wasLeft.current = left
+    window.scrollTo(0, 0)
+    headline.current?.focus({ preventScroll: true })
+  }, [left])
   const decide = (choice: Decision['choice'] | null) => {
     setJustLeft(choice === 'walk_away')
     updateDeal(deal.id, (d) => ({
@@ -29,27 +40,38 @@ export function DecisionScreen({ deal, settings }: { deal: Deal; settings: Setti
   }
   const forPeople = CHECKS.filter((c) => c.when === 'before_closing' && deal.checks[c.id].status !== 'clear')
 
-  if (deal.decision?.choice === 'walk_away')
+  if (deal.decision && left) {
+    const badDeal = deal.decision.verdict === 'pass'
     return (
       <main className="screen decision">
         <TopBar title="Decision" onBack={back} demo={deal.isDemo} />
-        {justLeft && <Confetti />}
-        <Marble size={180} mood="cheer" />
-        <h2>You walked away</h2>
-        <p>Saying no to a house that does not work is the skill that keeps your money safe. Decided {day(deal.decision.date)}.</p>
+        {justLeft && badDeal && <Confetti />}
+        <Marble size={180} mood={badDeal ? 'cheer' : 'happy'} />
+        <h2 ref={headline} tabIndex={-1}>
+          You walked away
+        </h2>
+        <p>
+          {badDeal
+            ? 'Saying no to a house that does not work is the skill that keeps your money safe.'
+            : 'You can always say no. Another house will come.'}{' '}
+          Decided {day(deal.decision.date)}.
+        </p>
         <Button onClick={() => go({ screen: 'deals' })}>Back to your houses</Button>
         <button type="button" className="quiet" onClick={() => decide(null)}>
           Look at it again
         </button>
       </main>
     )
+  }
 
   if (a.status === 'incomplete')
     return (
       <main className="screen decision">
         <TopBar title="Decision" onBack={back} demo={deal.isDemo} />
         <Marble size={150} mood="thinking" />
-        <h2>Not enough to decide yet</h2>
+        <h2 ref={headline} tabIndex={-1}>
+          Not enough to decide yet
+        </h2>
         <p>{missingSentence(a)}</p>
         <Button onClick={back}>Fill in what is missing</Button>
         <button type="button" className="quiet" onClick={() => decide('walk_away')}>
@@ -58,12 +80,10 @@ export function DecisionScreen({ deal, settings }: { deal: Deal; settings: Setti
       </main>
     )
 
-  const { fix, expected } = a
-  const useFix = () =>
-    updateDeal(deal.id, (d) => ({
-      ...(d.figures.price.value === fix!.price ? d : setFigure(d, 'price', fix!.price, 'my_offer', todayIso())),
-      secondHoldsReserve: fix!.secondHoldsReserve,
-    }))
+  const { fix, expected, stress } = a
+  const refused = a.failures.includes('lender_forbids_second')
+  const problems = CHECKS.filter((c) => a.open.includes(`problem:${c.id}`))
+  const badLuckCash = expected.myCash + stress.extraFromMe
 
   return (
     <Explainable assessment={a} deal={deal} settings={settings}>
@@ -71,19 +91,31 @@ export function DecisionScreen({ deal, settings }: { deal: Deal; settings: Setti
         <TopBar title="Decision" onBack={back} demo={deal.isDemo} />
         <Marble size={150} mood={MOODS[a.verdict]} />
         <VerdictBadge verdict={a.verdict} big />
-        <h2>{verdictSentence(a)}</h2>
+        <h2 ref={headline} tabIndex={-1}>
+          {verdictSentence(a)}
+        </h2>
+        <p>{priceLine(deal)}</p>
         {a.verdict !== 'go' && a.verdict !== 'check_first' && <FailureList a={a} />}
+        {problems.length > 0 && (
+          <ul className="reasons">
+            {problems.map((c) => (
+              <li key={c.id}>
+                {CHECK_TEXT[c.id].name}: {deal.checks[c.id].note || 'problem found, no notes yet'}
+              </li>
+            ))}
+          </ul>
+        )}
 
         <ul className="facts">
           <li>
-            <span>Pays off both loans</span>
-            <b className={expected.leftOver >= 0 ? 'yes' : 'no'}>
-              <Icon name={expected.leftOver >= 0 ? 'check' : 'stop'} size={16} />
-              {expected.leftOver >= 0 ? 'Yes' : 'No'}
+            <span>{paysOffName(a.inputs.secondKind)}</span>
+            <b className={expected.paysOffLoans ? 'yes' : 'no'}>
+              <Icon name={expected.paysOffLoans ? 'check' : 'stop'} size={16} />
+              {expected.paysOffLoans ? 'Yes' : 'No'}
             </b>
           </li>
           <li>
-            <span>{expected.leftOver >= 0 ? 'Left over' : 'Short'}</span>
+            <span className="starts">{leftOverName(expected)}</span>
             <Figure of="leftOver">{money(Math.abs(expected.leftOver))}</Figure>
           </li>
           <li>
@@ -96,15 +128,34 @@ export function DecisionScreen({ deal, settings }: { deal: Deal; settings: Setti
           </li>
           <li>
             <span>Short if things go wrong</span>
-            <b>{money(a.stress.shortfall)}</b>
+            <Figure of="leftOver" under={stressScenario(a)}>
+              {money(stress.shortfall)}
+            </Figure>
+          </li>
+          <li>
+            <span>
+              Extra cash from me if things go wrong and no lender lends more
+              <small>
+                Lenders rarely raise a loan after closing, so plan for this amount.
+                {exceeds(badLuckCash, settings.limits.totalFromMe) &&
+                  ` With it, you could have ${money(badLuckCash)} in this house. Your limit is ${money(settings.limits.totalFromMe)}.`}
+              </small>
+            </span>
+            <Figure of="stressExtraCash">{money(stress.extraFromMe)}</Figure>
           </li>
         </ul>
+        <LenderAllows deal={deal} />
 
         <PriceCeilings a={a} />
 
         {a.verdict === 'negotiate' && fix && (
-          <Button icon="tag" onClick={useFix}>
+          <Button icon="tag" onClick={() => updateDeal(deal.id, (d) => applyWhatIf(d, fix, todayIso()))}>
             {fix.price < a.inputs.price ? `Plan with ${money(fix.price)}` : 'Change the plan this way'}
+          </Button>
+        )}
+        {refused && (
+          <Button kind="plain" onClick={() => go({ screen: 'step', id: deal.id, step: 'funding', question: 'second' })}>
+            Find the down payment elsewhere
           </Button>
         )}
         {a.verdict === 'check_first' && (

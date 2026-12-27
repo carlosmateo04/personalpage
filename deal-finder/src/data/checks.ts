@@ -5,6 +5,7 @@ export type CheckStatus = 'not_checked' | 'clear' | 'problem' | 'needs_person'
  * `before_closing` checks must be finished by people before the deal is ready to close.
  */
 export const CHECKS = [
+  { id: 'refinance_lender', when: 'before_offer' },
   { id: 'ownership', when: 'before_offer' },
   { id: 'ground_rent', when: 'before_offer' },
   { id: 'violations', when: 'before_offer' },

@@ -2,16 +2,17 @@
 
 import { useState } from 'react'
 import type { Assessment } from '@/engine'
+import { CHECKS } from '@/data/checks'
 import { STEPS, assessDeal, openFacts, stepDone, toDraftInputs, type Deal, type StepId } from '@/data/deal'
 import type { Settings } from '@/data/settings'
 import { addPhotos, removeDeal, removePhoto, useApp } from '@/data/store'
 import { money } from '@/format'
 import { Icon, Marble, Rowhouse } from '../art'
-import { AREA_NAMES, STEP_NAMES } from '../copy'
+import { AREA_NAMES, STEP_NAMES, leftOverName } from '../copy'
 import { Explainable, Figure } from '../explain'
 import { Button, Sheet, VerdictBadge, useWidth } from '../parts'
 import { go, toHash } from '../router'
-import { missingSentence, verdictSentence } from '../verdict'
+import { LenderAllows, missingSentence, priceLine, verdictSentence } from '../verdict'
 import { PhotoPicker } from './deals'
 import { TopBar } from './one-loan'
 
@@ -25,18 +26,19 @@ export function DealScreen({ deal, settings }: { deal: Deal; settings: Settings 
           <section className={`verdict-card verdict-card-${a.verdict}`}>
             <VerdictBadge verdict={a.verdict} big />
             <p>{verdictSentence(a)}</p>
+            <p className="price-line">{priceLine(deal)}</p>
             <div className="trio">
               <Figure of="myCash">
                 <strong>{money(a.expected.myCash)}</strong> my cash needed
               </Figure>
               <Figure of="leftOver">
-                <strong>{money(Math.abs(a.expected.leftOver))}</strong>{' '}
-                {a.expected.leftOver >= 0 ? 'left after paying off both loans' : 'short of paying off both loans'}
+                <strong>{money(Math.abs(a.expected.leftOver))}</strong> {leftOverName(a.expected)}
               </Figure>
               <Figure of="monthlyProfit">
                 <strong>{money(a.expected.monthlyProfit)}</strong> profit a month
               </Figure>
             </div>
+            <LenderAllows deal={deal} />
             <a className="btn btn-plain" href={toHash({ screen: 'one-loan', id: deal.id })}>
               See the one loan
             </a>
@@ -59,7 +61,6 @@ export function DealScreen({ deal, settings }: { deal: Deal; settings: Settings 
 // --- The street: seven houses, one per step ----------------------------------------------
 
 const ROW = 128
-const HOUSE = 92
 /** How far each house stands from the middle of the street, as a share of the free space. */
 const SWAY = [-0.55, 0.35, 0.75, 0.1, -0.7, -0.35, 0.3]
 
@@ -67,8 +68,11 @@ function Street({ deal, settings, a }: { deal: Deal; settings: Settings; a: Asse
   const [ref, width] = useWidth()
   const done = STEPS.map((s) => stepDone(deal, s, settings))
   const nextIndex = done.indexOf(false)
-  const space = Math.max(0, (width - HOUSE) / 2 - 4)
-  const centers = SWAY.map((s, i) => ({ x: width / 2 + s * space, y: i * ROW + HOUSE * 0.72 }))
+  // Smaller houses leave room for the labels when the letters are large for the screen.
+  const narrow = width < 260
+  const house = narrow ? 58 : 92
+  const space = Math.max(0, (width - house) / 2 - 4)
+  const centers = SWAY.map((s, i) => ({ x: width / 2 + (narrow ? 1 : s) * space, y: i * ROW + house * 0.72 }))
   const height = STEPS.length * ROW
   const doorColor =
     a.status !== 'complete'
@@ -94,9 +98,9 @@ function Street({ deal, settings, a }: { deal: Deal; settings: Settings; a: Asse
                 key={step}
                 className={`stop ${done[i] ? 'is-done' : ''} ${i === nextIndex ? 'is-next' : ''} ${labelLeft ? 'label-left' : ''}`}
                 href={toHash({ screen: 'step', id: deal.id, step })}
-                style={{ top: i * ROW, left: labelLeft ? 0 : c.x - HOUSE / 2, right: labelLeft ? width - c.x - HOUSE / 2 : 0 }}
+                style={{ top: i * ROW, left: labelLeft ? 0 : c.x - house / 2, right: labelLeft ? width - c.x - house / 2 : 0 }}
               >
-                <span className="stop-house" style={{ width: HOUSE }}>
+                <span className="stop-house" style={{ width: house }}>
                   <Rowhouse step={step} done={done[i]!} door={step === 'decision' ? doorColor : undefined} />
                   {done[i] && (
                     <span className="stop-check">
@@ -113,7 +117,7 @@ function Street({ deal, settings, a }: { deal: Deal; settings: Settings; a: Asse
             )
           })}
           {nextIndex >= 0 && (
-            <span className="street-guide" style={guideAt(centers[nextIndex]!, width)}>
+            <span className="street-guide" style={guideAt(centers[nextIndex]!, width, house)}>
               <Marble size={62} mood={nextIndex >= 5 ? 'thinking' : 'happy'} />
             </span>
           )}
@@ -124,8 +128,8 @@ function Street({ deal, settings, a }: { deal: Deal; settings: Settings; a: Asse
 }
 
 /** Marble waits on the road just above the next house, on the side away from its label. */
-function guideAt(c: { x: number; y: number }, width: number): React.CSSProperties {
-  const left = c.x > width / 2 ? Math.min(width - 62, c.x + HOUSE / 2 - 10) : Math.max(0, c.x - HOUSE / 2 - 52)
+function guideAt(c: { x: number; y: number }, width: number, house: number): React.CSSProperties {
+  const left = c.x > width / 2 ? Math.min(width - 62, c.x + house / 2 - 10) : Math.max(0, c.x - house / 2 - 52)
   return { top: c.y - 14, left }
 }
 
@@ -155,10 +159,11 @@ function stepSummary(deal: Deal, step: StepId, settings: Settings, a: Assessment
       return ok ? `${money(ok.expected.payoff)} borrowed` : 'Plan chosen'
     case 'refinance':
       if (!deal.reviewed.includes('refinance')) return 'Can one loan replace them?'
-      return ok ? `Rent supports ${money(ok.expected.newLoan)}` : 'Terms entered'
+      return ok ? `One loan of up to ${money(ok.expected.newLoan)}` : 'Terms entered'
     case 'checks': {
       const open = openFacts(deal).length + (deal.secondKind !== 'none' && deal.lenderPermission !== 'yes' ? 1 : 0)
-      return open === 0 ? 'All clear' : `${open} still open`
+      if (open > 0) return `${open} still open`
+      return CHECKS.every((c) => deal.checks[c.id].status === 'clear') ? 'All clear' : 'Ready for an offer'
     }
     case 'decision':
       return deal.decision ? (deal.decision.choice === 'pursue' ? 'Going for it' : 'Walked away') : 'Your call'

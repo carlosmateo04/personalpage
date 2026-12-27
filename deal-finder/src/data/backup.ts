@@ -34,17 +34,18 @@ export function parseBackup(text: string): ParsedBackup {
   if (!isRecord(raw) || raw.format !== FORMAT) return { ok: false, reason: 'not_a_backup' }
   if (typeof raw.version !== 'number' || raw.version > VERSION) return { ok: false, reason: 'newer_version' }
   try {
-    return {
-      ok: true,
-      saved: {
-        settings: readSettings(raw.settings),
-        deals: list(raw.deals).map(readDeal),
-        photos: list(raw.photos).map(readPhoto),
-      },
-    }
+    const photos = list(raw.photos).map(readPhoto)
+    const deals = forgetLostPhotos(list(raw.deals).map(readDeal), photos)
+    return { ok: true, saved: { settings: readSettings(raw.settings), deals, photos } }
   } catch {
     return { ok: false, reason: 'damaged' }
   }
+}
+
+/** A house needs real photos for a Go, so a photo that was never saved must not leave its name behind. */
+export function forgetLostPhotos(deals: Deal[], photos: Photo[]): Deal[] {
+  const saved = new Set(photos.map((p) => p.id))
+  return deals.map((d) => ({ ...d, photoIds: d.photoIds.filter((id) => saved.has(id)) }))
 }
 
 // --- Readers. Each throws when a value is not what it should be. ------------------
@@ -92,7 +93,6 @@ function id(v: unknown): string {
 export function readSettings(v: unknown): Settings {
   const s = record(v)
   const limits = record(s.limits)
-  const base = defaultSettings()
   const defaults: Settings['defaults'] = {}
   for (const [key, value] of Object.entries(record(s.defaults)))
     defaults[oneOf<FigureKey>(key, FIGURES)] = amount(value)
@@ -106,7 +106,7 @@ export function readSettings(v: unknown): Settings {
       lowestOfferPct: amount(limits.lowestOfferPct),
     },
     minMonthlyProfit: amount(s.minMonthlyProfit),
-    defaults: { ...base.defaults, ...defaults },
+    defaults,
   }
 }
 
@@ -131,6 +131,15 @@ export function readDeal(v: unknown): Deal {
       date: date(f.date),
     }
   }
+
+  const askingPrice =
+    'askingPrice' in d
+      ? d.askingPrice === null
+        ? null
+        : amount(d.askingPrice)
+      : figures.price.source === 'asking'
+        ? figures.price.value
+        : null
 
   const checks = { ...empty.checks }
   const rawChecks = record(d.checks)
@@ -159,6 +168,7 @@ export function readDeal(v: unknown): Deal {
     ...empty,
     isDemo: flag(d.isDemo),
     photoIds: list(d.photoIds).map(id),
+    askingPrice,
     figures,
     checks,
     arvBasis: oneOf(d.arvBasis, ['low', 'middle']),

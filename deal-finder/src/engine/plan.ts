@@ -78,15 +78,15 @@ export function evaluatePlan(i: PlanInputs, fixedLoans?: FixedLoans): PlanResult
 
   // --- Refinancing into one loan ---------------------------------------------
   const valueLimit = i.arv * i.refiMaxLtv
-  const coverageLimit = loanForPayment(incomeBeforeReserves / i.refiMinCoverage, i.refiRate, i.refiYears)
-  const cashFlowLimit = loanForPayment(incomeAfterReserves - i.minMonthlyProfit, i.refiRate, i.refiYears)
+  const largestLoan = (payment: number) => Math.max(0, loanForPayment(payment, i.refiRate, i.refiYears))
+  const coverageLimit = largestLoan(incomeBeforeReserves / i.refiMinCoverage)
+  const cashFlowLimit = largestLoan(incomeAfterReserves - i.minMonthlyProfit)
   const limits: [LimitName, number][] = [
     ['cashFlow', cashFlowLimit],
     ['coverage', coverageLimit],
     ['value', valueLimit],
   ]
-  const [bindingLimit, smallest] = limits.reduce((a, b) => (b[1] < a[1] ? b : a))
-  const newLoan = Math.max(0, smallest)
+  const [bindingLimit, newLoan] = limits.reduce((a, b) => (b[1] < a[1] ? b : a))
   const newPayment = monthlyPayment(newLoan, i.refiRate, i.refiYears)
   const refinanceCosts = newLoan * i.refiCostPct
   const refinanceCash = newLoan - refinanceCosts
@@ -121,6 +121,7 @@ export function evaluatePlan(i: PlanInputs, fixedLoans?: FixedLoans): PlanResult
     refinanceCosts,
     refinanceCash,
     totalToPayBack,
+    paysOffLoans: refinanceCash >= payoff,
     leftOver: refinanceCash - totalToPayBack,
     loanNeeded: totalToPayBack / (1 - i.refiCostPct),
 

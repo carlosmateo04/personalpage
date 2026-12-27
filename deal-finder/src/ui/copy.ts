@@ -1,5 +1,17 @@
 /** Every word the app uses for a calculator result. Kept in one place so Spanish can be added beside it. */
-import type { ExplainedKey, Failure, LimitName, PlanInputs, SecondLoanKind, Verdict } from '@/engine'
+import {
+  DELAY_MONTHS,
+  STRESS,
+  type ExplainedKey,
+  type Failure,
+  type LenderPermission,
+  type LimitName,
+  type PlanInputs,
+  type PlanResult,
+  type SecondLoanKind,
+  type Verdict,
+} from '@/engine'
+import { percent } from '@/format'
 import type { Area, Confidence, FactId, FigureKey, SourceId, StepId, TermStatus } from '@/data/deal'
 import type { CheckId, CheckStatus } from '@/data/checks'
 
@@ -9,7 +21,7 @@ export const VERDICTS: Record<Verdict, { name: string; line: string }> = {
   go: { name: 'Go', line: 'One loan pays back everything, and the rent carries it.' },
   negotiate: { name: 'Negotiate', line: 'It does not work as it stands. It can at a lower price or with a changed plan.' },
   check_first: { name: 'Check first', line: 'The numbers work. Some important facts are not confirmed yet.' },
-  pass: { name: 'Pass', line: 'No realistic price or funding plan makes this work.' },
+  pass: { name: 'Pass', line: 'No realistic price makes this work with this funding plan.' },
 }
 
 export const FAILURES: Record<Failure, string> = {
@@ -25,6 +37,30 @@ export const LIMITS: Record<LimitName, { name: string; why: string }> = {
   value: { name: 'Value limit', why: 'The most a bank will lend on what the house is worth.' },
   coverage: { name: 'Coverage limit', why: 'The most the bank allows for this much rental income.' },
   cashFlow: { name: 'Cash flow limit', why: 'The most that still leaves your minimum monthly profit.' },
+}
+
+/** The new loan is only "what the rent supports" when the rent is what holds it back. */
+export function newLoanName(r: PlanResult): string {
+  return r.bindingLimit === 'value' ? 'Loan the value allows' : 'Loan the rent supports'
+}
+
+/** What `leftOver` means. Clearing the loans and getting my own cash back are two different things. */
+export function leftOverName(r: PlanResult): string {
+  if (r.leftOver >= 0) return 'left after paying everything back'
+  return r.paysOffLoans ? 'of my cash not returned' : 'short of paying everything back'
+}
+
+export const paysOffName = (kind: SecondLoanKind) => (kind === 'none' ? 'Pays off the loan' : 'Pays off both loans')
+
+export const PERMISSION_NAMES: Record<LenderPermission, string> = { yes: 'Yes', no: 'No', not_confirmed: 'Not confirmed' }
+
+/** Where the stress test's changed numbers come from. */
+export const STRESS_NOTES: Partial<Record<keyof PlanInputs, string>> = {
+  renovation: `Stress test, ${percent(STRESS.renovationOver)} over`,
+  monthsToRefinance: `Stress test, ${percent(STRESS.timeOver)} longer`,
+  rent: `Stress test, ${percent(STRESS.rentDown)} lower`,
+  arv: `Stress test, ${percent(STRESS.valueDown)} lower`,
+  refiRate: 'Stress test, 1 point higher',
 }
 
 export const STEP_NAMES: Record<StepId, string> = {
@@ -192,16 +228,22 @@ export const FIGURE_NAMES: Record<FigureKey, string> = {
   sellCostPct: 'Costs if you sell instead',
 }
 
-export const FACTS: Record<Exclude<FactId, `check:${string}`>, { name: string; next: string; step: StepId | 'photos' }> = {
-  photos: { name: 'Photos', next: 'Add photos of the house', step: 'photos' },
-  value: { name: 'Value after renovation', next: 'Find renovated sales nearby', step: 'value' },
-  rent: { name: 'Rent', next: 'Find similar rentals nearby', step: 'rent' },
-  renovation: { name: 'Renovation cost', next: 'Price it from a bid or past jobs', step: 'repairs' },
-  taxes: { name: 'Property taxes', next: 'Look up the tax record', step: 'rent' },
-  insurance: { name: 'Insurance', next: 'Get a written quote', step: 'rent' },
-  first_loan_terms: { name: 'First loan terms', next: 'Get a quote or published terms', step: 'funding' },
-  second_loan_terms: { name: 'Second loan terms', next: 'Get a quote or published terms', step: 'funding' },
-  refinance_terms: { name: 'Refinance terms', next: 'Get a quote or published terms', step: 'refinance' },
+/** Each open fact leads to the question that settles it. */
+export const FACTS: Record<
+  Exclude<FactId, `check:${string}` | `problem:${string}`>,
+  { name: string; next: string; at: { step: StepId; question: string } | 'photos' }
+> = {
+  photos: { name: 'Photos', next: 'Add photos of the house', at: 'photos' },
+  value: { name: 'Value after renovation', next: 'Find renovated sales nearby, low to high', at: { step: 'value', question: 'arv' } },
+  rent: { name: 'Rent', next: 'Find similar rentals nearby, low to high', at: { step: 'rent', question: 'rent' } },
+  taxes: { name: 'Property taxes', next: 'Look up the tax record', at: { step: 'rent', question: 'taxes' } },
+  insurance: { name: 'Insurance', next: 'Get a written quote', at: { step: 'rent', question: 'insurance' } },
+  other: { name: 'Ground rent or HOA', next: 'Enter it, or 0 if there is none', at: { step: 'rent', question: 'insurance' } },
+  renovation: { name: 'Renovation cost', next: 'Price it from a bid or past jobs', at: { step: 'repairs', question: 'cost' } },
+  holding: { name: 'Cost of the empty house', next: 'Add up the bills and quotes', at: { step: 'repairs', question: 'holding' } },
+  first_loan_terms: { name: 'First loan terms', next: 'Get a quote or published terms', at: { step: 'funding', question: 'first' } },
+  second_loan_terms: { name: 'Second loan terms', next: 'Get a quote or published terms', at: { step: 'funding', question: 'cost' } },
+  refinance_terms: { name: 'Refinance terms', next: 'Get a quote or published terms', at: { step: 'refinance', question: 'terms' } },
 }
 
 export const CHECK_STATUS_NAMES: Record<CheckStatus, string> = {
@@ -212,23 +254,36 @@ export const CHECK_STATUS_NAMES: Record<CheckStatus, string> = {
 }
 
 export const CHECK_TEXT: Record<CheckId, { name: string; ask: string }> = {
+  refinance_lender: {
+    name: 'A refinance lender for this house',
+    ask: 'Has a lender told you in writing that it refinances houses at this address, at this loan size, and will pay off both loans? Several rental lenders do not lend in Baltimore City. Ask how long you must own it first, and what changes if the second loan paid for more than the purchase.',
+  },
   ownership: {
     name: 'Owner, sales and taxes',
     ask: 'Who owns it, when did it last sell, and are the taxes and water bill paid?',
   },
-  ground_rent: { name: 'Ground rent', ask: 'Is there ground rent? How much, who holds it, and can it be bought out?' },
+  ground_rent: {
+    name: 'Ground rent',
+    ask: 'Is there ground rent? How much, who holds it, and can it be bought out? Some lenders will not refinance a house that has it.',
+  },
   violations: {
     name: 'Violations and tax sale',
-    ask: 'Any open violations, vacant building notice, condemnation or tax sale?',
+    ask: 'Any open violations, vacant building notice, condemnation or tax sale? In Baltimore City, a vacant building notice blocks the rental license until it is cleared, and can raise the property tax.',
   },
   permits: { name: 'Permits and zoning', ask: 'Do permits, zoning and the legal number of units match the plan?' },
   flood: { name: 'Flood zone and historic district', ask: 'Is it in a flood zone or a historic district?' },
   lead: {
     name: 'Lead paint',
-    ask: 'Built before 1978? Then plan for lead registration and an inspection at each new tenant, unless it is certified lead-free.',
+    ask: 'Built before 1978? Then register it with the state and pass a lead inspection before each new tenant, unless it is certified lead-free.',
   },
-  rental_license: { name: 'Rental license', ask: 'What does it take to register, inspect and license this house as a rental?' },
-  occupant: { name: 'Occupant and lease', ask: 'Is anyone living there, and on what lease?' },
+  rental_license: {
+    name: 'Rental license',
+    ask: 'What does it take to register, inspect and license this house? In Baltimore City the license must be in place before you offer it for rent.',
+  },
+  occupant: {
+    name: 'Occupant and lease',
+    ask: 'Is anyone living there, and on what lease? A tenant may have the right to match your offer first, which adds about a month.',
+  },
   vacant_insurance: {
     name: 'Insurance while vacant',
     ask: 'Do you have a quote that covers a vacant house under renovation?',
@@ -253,7 +308,7 @@ export const EXPLAINED_NAMES: Record<ExplainedKey, { name: string; means: string
   valueLimit: { name: LIMITS.value.name, means: LIMITS.value.why },
   coverageLimit: { name: LIMITS.coverage.name, means: LIMITS.coverage.why },
   cashFlowLimit: { name: LIMITS.cashFlow.name, means: LIMITS.cashFlow.why },
-  newLoan: { name: 'Loan the rent supports', means: 'The smallest of the three limits.' },
+  newLoan: { name: 'New loan', means: 'The largest loan that stays inside all three limits.' },
   refinanceCash: { name: 'Cash from the refinance', means: 'The new loan after its own costs.' },
   totalToPayBack: { name: 'Everything to pay back', means: 'Both loans, plus the cash you put in.' },
   leftOver: { name: 'Left over or short', means: 'Refinance cash minus everything to pay back.' },
@@ -265,6 +320,16 @@ export const EXPLAINED_NAMES: Record<ExplainedKey, { name: string; means: string
     name: 'Profit if you borrowed the full value limit',
     means: 'Many calculators stop at the value limit. This is what it would do to your month.',
   },
+  stressExtraCash: {
+    name: 'Extra cash if no lender lends more',
+    means: 'What the overrun and the extra months would ask of you, on top of the plan.',
+  },
+  delayPayments: { name: `${DELAY_MONTHS} more monthly payments`, means: 'With no rent coming in.' },
+  extensionFee: { name: 'Fee to extend the first loan', means: 'What the first lender charges for more time.' },
+  delayTotal: { name: 'What a late refinance costs you', means: 'No loan was sized to cover these months.' },
+  saleAfterCosts: { name: 'Sale price after selling costs', means: 'What the sale brings in before any loan is paid.' },
+  saleAfterPayoff: { name: 'After paying off what you borrowed', means: 'What is left of the sale once the lenders are paid.' },
+  saleProfit: { name: 'Ahead or behind if you sell', means: 'What is left once the lenders are paid and your own cash is back.' },
 }
 
 const TERMS: Record<string, string> = {
@@ -291,6 +356,10 @@ const TERMS: Record<string, string> = {
   shareLeftAfterRefinanceCosts: 'Share left after refinance costs',
   paymentAtValueLimit: 'Payment on the full value limit',
   neverBelowZero: 'Never below zero',
+  extraRenovation: 'Extra renovation',
+  extraMonths: 'Payments for the extra months',
+  delayMonths: 'Months late',
+  sellingCosts: 'Costs to sell',
 }
 
 export function termName(label: string): string {

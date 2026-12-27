@@ -2,14 +2,13 @@
 
 import type { CompleteAssessment, ExplainedKey } from '@/engine'
 import { money } from '@/format'
-import { SECOND_KINDS } from './copy'
+import { SECOND_KINDS, newLoanName } from './copy'
 import { Figure } from './explain'
 import { useWidth } from './parts'
 
 const TOP = 40
 const FLOW = 62
 const NEED = 46
-const LABEL = 30
 const SUPPORT = 26
 const GAP = 3
 
@@ -23,7 +22,7 @@ interface Part {
 
 /**
  * Everything owed flowing into the one loan that must pay it back, drawn to the same scale as
- * the loan the rent can support. Whatever sticks out past the rent's line is the problem.
+ * the largest loan the rent and the value allow. Whatever sticks out past its line is the problem.
  */
 export function MergeDiagram({ assessment }: { assessment: CompleteAssessment }) {
   const [ref, width] = useWidth()
@@ -35,14 +34,16 @@ export function MergeDiagram({ assessment }: { assessment: CompleteAssessment })
     { id: 'costs', name: 'Refinance costs', value: r.loanNeeded - r.totalToPayBack, color: 'var(--stone)', of: 'loanNeeded' },
   ].filter((p) => p.value >= 0.5) as Part[]
 
+  // Room for more lines of text when the letters are large for the screen.
+  const label = width < 200 ? 74 : width < 260 ? 54 : 30
   const short = r.newLoan < r.loanNeeded
   const scale = width > 0 ? (width - GAP * (parts.length - 1)) / Math.max(r.loanNeeded, r.newLoan) : 0
   const needWidth = r.loanNeeded * scale
   const supportWidth = r.newLoan * scale
   const limitX = Math.min(width - 1, Math.max(1, supportWidth))
   const needTop = TOP + FLOW
-  const supportTop = needTop + NEED + LABEL
-  const height = supportTop + SUPPORT + LABEL - 4
+  const supportTop = needTop + NEED + label
+  const height = supportTop + SUPPORT + label - 4
 
   let topX = 0
   let bottomX = 0
@@ -54,7 +55,7 @@ export function MergeDiagram({ assessment }: { assessment: CompleteAssessment })
     return at
   })
 
-  const summary = `You would owe ${money(r.totalToPayBack)}. One loan of ${money(r.loanNeeded)} would pay it back. The rent supports ${money(r.newLoan)}.`
+  const summary = `You would owe ${money(r.totalToPayBack)}. One loan of ${money(r.loanNeeded)} would pay it back. ${newLoanName(r)}: ${money(r.newLoan)}.`
   return (
     <figure className="merge">
       <div ref={ref} className="merge-canvas" style={{ height }}>
@@ -86,7 +87,7 @@ export function MergeDiagram({ assessment }: { assessment: CompleteAssessment })
               )}
             </g>
             <rect x="1.5" y={supportTop} width={Math.max(2, supportWidth - 3)} height={SUPPORT} rx="8" className="merge-support" />
-            {/* The rent's limit, drawn across both bars but not through the label between them. */}
+            {/* The limit, drawn across both bars but not through the label between them. */}
             <path
               d={`M${limitX} ${needTop - 8}V${needTop + NEED + 3}M${limitX} ${supportTop - 2}V${supportTop + SUPPORT}`}
               className="merge-line"
@@ -98,7 +99,7 @@ export function MergeDiagram({ assessment }: { assessment: CompleteAssessment })
           <Figure of="loanNeeded">{money(r.loanNeeded)}</Figure>
         </div>
         <div className="merge-label" style={{ top: supportTop + SUPPORT }}>
-          <span>Loan the rent supports</span>
+          <span>{newLoanName(r)}</span>
           <Figure of="newLoan">{money(r.newLoan)}</Figure>
         </div>
       </div>

@@ -12,19 +12,27 @@ import { TopBar } from './one-loan'
 
 export function ChecksScreen({ deal }: { deal: Deal }) {
   const open = openFacts(deal)
-  const facts = open.filter((f): f is Exclude<FactId, `check:${string}`> => !f.startsWith('check:'))
+  const facts = open.filter((f): f is Exclude<FactId, `check:${string}` | `problem:${string}`> => !f.includes(':'))
   const askLender = deal.secondKind !== 'none' && deal.lenderPermission !== 'yes'
   const left = open.length + (askLender ? 1 : 0)
+  const forClosing = CHECKS.filter((c) => c.when === 'before_closing' && deal.checks[c.id].status !== 'clear').length
+  const done = left === 0 && forClosing === 0
   return (
     <main className="screen">
       <TopBar title="Checks" onBack={() => go({ screen: 'deal', id: deal.id })} demo={deal.isDemo} />
       <section className="checks-head">
         <Marble size={96} mood={left === 0 ? 'cheer' : 'thinking'} />
         <div>
-          <h2>{left === 0 ? 'Everything is confirmed' : `${left} still open`}</h2>
-          <p>{left === 0 ? 'Nice work. These numbers rest on facts.' : 'A house reaches Go only when all of these are clear.'}</p>
+          <h2>{done ? 'Everything is confirmed' : left === 0 ? 'Ready for an offer' : `${left} still open`}</h2>
+          <p>
+            {done
+              ? 'Nice work. Every check is clear.'
+              : left === 0
+                ? `${forClosing} more to finish before you close.`
+                : 'A house reaches Go only when all of these are clear.'}
+          </p>
         </div>
-        {left === 0 && <Confetti />}
+        {done && <Confetti />}
       </section>
 
       {(facts.length > 0 || askLender) && (
@@ -33,7 +41,14 @@ export function ChecksScreen({ deal }: { deal: Deal }) {
           <ul className="todo">
             {askLender && (
               <li>
-                <a href={toHash({ screen: 'step', id: deal.id, step: 'funding' })}>
+                <a
+                  href={toHash({
+                    screen: 'step',
+                    id: deal.id,
+                    step: 'funding',
+                    question: deal.lenderPermission === 'no' ? 'second' : 'permission',
+                  })}
+                >
                   <span>
                     <strong>{deal.lenderPermission === 'no' ? 'The first lender said no' : 'Ask the first lender'}</strong>
                     <small>
@@ -47,10 +62,10 @@ export function ChecksScreen({ deal }: { deal: Deal }) {
               </li>
             )}
             {facts.map((f) => {
-              const { name, next, step } = FACTS[f]
+              const { name, next, at } = FACTS[f]
               return (
                 <li key={f}>
-                  <a href={step === 'photos' ? toHash({ screen: 'deal', id: deal.id }) : toHash({ screen: 'step', id: deal.id, step })}>
+                  <a href={toHash(at === 'photos' ? { screen: 'deal', id: deal.id, part: 'photos' } : { screen: 'step', id: deal.id, ...at })}>
                     <span>
                       <strong>{name}</strong>
                       <small>{next}</small>

@@ -1,17 +1,17 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { DELAY_MONTHS, STRESS, assess, type CompleteAssessment, type LimitName } from '@/engine'
-import { applyWhatIf, assessDeal, openFacts, toDraftInputs, type Deal, type WhatIf } from '@/data/deal'
+import { useMemo, useRef, useState } from 'react'
+import { DELAY_MONTHS, STRESS, exceeds, type CompleteAssessment, type LimitName } from '@/engine'
+import { applyWhatIf, assessDeal, type Deal, type WhatIf } from '@/data/deal'
 import type { Settings } from '@/data/settings'
 import { updateDeal } from '@/data/store'
 import { money, percent, todayIso } from '@/format'
-import { FAILURES, LIMITS } from '../copy'
+import { EXPLAINED_NAMES, FAILURES, LIMITS, leftOverName, newLoanName } from '../copy'
 import { Explainable, Figure } from '../explain'
 import { MergeDiagram } from '../merge'
-import { Button, IconButton, Slider, VerdictBadge } from '../parts'
+import { Button, Chips, IconButton, Slider, VerdictBadge } from '../parts'
 import { go } from '../router'
-import { PriceCeilings, missingSentence, verdictSentence } from '../verdict'
+import { PriceCeilings, missingSentence, stressScenario, verdictSentence } from '../verdict'
 
 export function OneLoanScreen({ deal, settings }: { deal: Deal; settings: Settings }) {
   const saved = assessDeal(deal, settings)
@@ -19,14 +19,12 @@ export function OneLoanScreen({ deal, settings }: { deal: Deal; settings: Settin
   if (saved.status === 'incomplete')
     return (
       <main className="screen">
-        <TopBar title="One loan" onBack={back} />
+        <TopBar title={deal.address} onBack={back} demo={deal.isDemo} />
         <p className="lead">{missingSentence(saved)}</p>
         <Button onClick={back}>Fill in what is missing</Button>
       </main>
     )
-  const { price, renovation, rent, refiRate } = saved.inputs
-  // Starts again from the saved numbers whenever they change.
-  return <Sliders key={[price, renovation, rent, refiRate].join()} deal={deal} settings={settings} saved={saved} onBack={back} />
+  return <Sliders deal={deal} settings={settings} saved={saved} onBack={back} />
 }
 
 function Sliders({
@@ -40,29 +38,27 @@ function Sliders({
   saved: CompleteAssessment
   onBack: () => void
 }) {
-  const start: WhatIf = {
-    price: saved.inputs.price,
-    renovation: saved.inputs.renovation,
-    rent: saved.inputs.rent,
-    refiRate: saved.inputs.refiRate,
-  }
-  const [now, setNow] = useState(start)
-  const move = (key: keyof WhatIf) => (value: number) => setNow({ ...now, [key]: value })
+  const { price, renovation, rent, refiRate, secondKind, secondHoldsReserve } = saved.inputs
+  const start: WhatIf = { price, renovation, rent, refiRate, secondKind, secondHoldsReserve }
+  const [moves, setMoves] = useState<Partial<WhatIf>>({})
+  const now = { ...start, ...moves }
+  const move =
+    <K extends keyof WhatIf>(key: K) =>
+    (value: WhatIf[K]) =>
+      setMoves({ ...moves, [key]: value })
   const changed = (Object.keys(start) as (keyof WhatIf)[]).some((k) => now[k] !== start[k])
+  const heading = useRef<HTMLHeadingElement>(null)
+  /** The buttons that were just pressed disappear, so the focus needs a new place. */
+  const settle = () => {
+    setMoves({})
+    heading.current?.focus({ preventScroll: true })
+  }
 
-  const a = useMemo(
-    () =>
-      assess({
-        inputs: { ...toDraftInputs(deal, settings), ...now },
-        limits: settings.limits,
-        permission: deal.lenderPermission,
-        open: openFacts(deal),
-      }),
-    [deal, settings, now],
-  )
+  // Judged as if these numbers were saved, so an invented rent never borrows the trust of a signed lease.
+  const a = useMemo(() => assessDeal(applyWhatIf(deal, moves, todayIso()), settings), [deal, settings, moves])
   if (a.status === 'incomplete') return null
   const r = a.expected
-  const fixPrice = a.fix && a.fix.price < now.price && !a.fix.changesPlan ? a.fix.price : null
+  const { fix } = a
 
   return (
     <Explainable assessment={a} deal={deal} settings={settings}>
@@ -73,9 +69,15 @@ function Sliders({
           <VerdictBadge verdict={a.verdict} big />
           <p>{verdictSentence(a)}</p>
           <PriceCeilings a={a} />
-          {fixPrice !== null && (
-            <button type="button" className="quiet" onClick={() => move('price')(fixPrice)}>
-              Try {money(fixPrice)}
+          {fix && (
+            <button
+              type="button"
+              className="quiet"
+              onClick={() =>
+                setMoves({ ...moves, price: fix.price, secondKind: fix.secondKind, secondHoldsReserve: fix.secondHoldsReserve })
+              }
+            >
+              {fix.price < now.price ? `Try ${money(fix.price)}` : 'Try the plan that way'}
             </button>
           )}
         </section>
@@ -83,24 +85,55 @@ function Sliders({
         <MergeDiagram assessment={a} />
 
         <section className={`result ${r.leftOver >= 0 ? 'result-good' : 'result-bad'}`}>
-          <Figure of="leftOver">
-            <strong>{money(Math.abs(r.leftOver))}</strong> {r.leftOver >= 0 ? 'left over' : 'short'}
-          </Figure>
-          <Figure of="monthlyProfit">
-            <strong>{money(r.monthlyProfit)}</strong> profit a month
-          </Figure>
+          <VerdictBadge verdict={a.verdict} />
+          <div className="trio">
+            <Figure of="leftOver">
+              <strong>{money(Math.abs(r.leftOver))}</strong> {leftOverName(r)}
+            </Figure>
+            <Figure of="monthlyProfit">
+              <strong>{money(r.monthlyProfit)}</strong> profit a month
+            </Figure>
+            <Figure of="myCash">
+              <strong>{money(r.myCash)}</strong> my cash needed
+            </Figure>
+          </div>
         </section>
 
         <section className="sliders" aria-label="Try other numbers">
-          <h2>Try other numbers</h2>
+          <h2 ref={heading} tabIndex={-1}>
+            Try other numbers
+          </h2>
           <Slider label="Price" value={now.price} shown={money(now.price)} min={0} max={ceil(start.price * 1.3, 5_000)} step={500} onChange={(v) => move('price')(Math.max(500, v))} />
           <Slider label="Renovation" value={now.renovation} shown={money(now.renovation)} min={0} max={ceil(Math.max(start.renovation * 2, 40_000), 5_000)} step={500} onChange={move('renovation')} />
           <Slider label="Rent" value={now.rent} shown={`${money(now.rent)} a month`} min={floor(start.rent * 0.5, 100)} max={ceil(start.rent * 1.5, 100)} step={25} onChange={move('rent')} />
           <Slider label="Refinance rate" value={now.refiRate} shown={percent(now.refiRate)} min={0.03} max={0.13} step={0.00125} onChange={(v) => move('refiRate')(Number(v.toFixed(5)))} />
+          <Chips
+            label="The down payment loan covers"
+            options={[
+              { id: 'gap', name: 'Down payment and costs' },
+              { id: 'reserve', name: 'Monthly payments too' },
+              { id: 'none', name: 'No such loan' },
+            ]}
+            value={now.secondKind === 'none' ? 'none' : now.secondHoldsReserve ? 'reserve' : 'gap'}
+            onChange={(covers) =>
+              setMoves({
+                ...moves,
+                secondKind: covers === 'none' ? 'none' : start.secondKind === 'none' ? 'gap' : start.secondKind,
+                secondHoldsReserve: covers === 'reserve',
+              })
+            }
+          />
           {changed && (
             <div className="keep">
-              <Button onClick={() => updateDeal(deal.id, (d) => applyWhatIf(d, now, todayIso()))}>Keep these numbers</Button>
-              <button type="button" className="quiet" onClick={() => setNow(start)}>
+              <Button
+                onClick={() => {
+                  updateDeal(deal.id, (d) => applyWhatIf(d, moves, todayIso()))
+                  settle()
+                }}
+              >
+                Keep these numbers
+              </Button>
+              <button type="button" className="quiet" onClick={settle}>
                 Put them back
               </button>
             </div>
@@ -148,7 +181,7 @@ function LimitsCard({ a }: { a: CompleteAssessment }) {
               {LIMITS[id].name}
               <small>{id === r.bindingLimit ? `This one decides. ${LIMITS[id].why}` : LIMITS[id].why}</small>
             </span>
-            <Figure of={of}>{money(Math.max(0, value))}</Figure>
+            <Figure of={of}>{money(value)}</Figure>
           </li>
         ))}
       </ul>
@@ -164,7 +197,8 @@ function LimitsCard({ a }: { a: CompleteAssessment }) {
 
 function StressCard({ a, reserve }: { a: CompleteAssessment; reserve: number }) {
   const { stress } = a
-  const ok = stress.shortfall <= reserve
+  const ok = !exceeds(stress.shortfall, reserve)
+  const under = stressScenario(a)
   return (
     <section className="panel">
       <h2>If things go wrong</h2>
@@ -177,7 +211,9 @@ function StressCard({ a, reserve }: { a: CompleteAssessment; reserve: number }) 
           <strong>It still pays everything back.</strong>
         ) : (
           <>
-            <strong>{money(stress.shortfall)} short</strong>
+            <Figure of="leftOver" under={under}>
+              <strong>{money(stress.shortfall)} short</strong>
+            </Figure>
             <span>
               {ok
                 ? `Within the ${money(reserve)} you said you could cover.`
@@ -188,19 +224,23 @@ function StressCard({ a, reserve }: { a: CompleteAssessment; reserve: number }) 
       </p>
       <ul className="facts">
         <li>
-          <span>Loan the rent would support</span>
-          <b>{money(stress.result.newLoan)}</b>
+          <span>{newLoanName(stress.result)}</span>
+          <Figure of="newLoan" under={under}>
+            {money(stress.result.newLoan)}
+          </Figure>
         </li>
         <li>
           <span>Everything to pay back</span>
-          <b>{money(stress.result.totalToPayBack)}</b>
+          <Figure of="totalToPayBack" under={under}>
+            {money(stress.result.totalToPayBack)}
+          </Figure>
         </li>
         <li>
           <span>
             Extra cash from you
-            <small>If neither lender raises its loan to cover the overrun. Do not count on it.</small>
+            <small>Lenders rarely raise a loan after closing, so plan for this amount.</small>
           </span>
-          <b>{money(stress.extraFromMe)}</b>
+          <Figure of="stressExtraCash">{money(stress.extraFromMe)}</Figure>
         </li>
       </ul>
     </section>
@@ -219,39 +259,39 @@ function PlanBCard({ a }: { a: CompleteAssessment }) {
             {DELAY_MONTHS} more monthly payments
             <small>With no rent coming in.</small>
           </span>
-          <b>{money(delay.payments)}</b>
+          <Figure of="delayPayments">{money(delay.payments)}</Figure>
         </li>
         <li>
           <span>
             Fee to extend the first loan
             {delay.extensionFee === null && <small>Ask the lender. It is not in the total below.</small>}
           </span>
-          <b>{delay.extensionFee === null ? 'Not known' : money(delay.extensionFee)}</b>
+          {delay.extensionFee === null ? <b>Not known</b> : <Figure of="extensionFee">{money(delay.extensionFee)}</Figure>}
         </li>
         <li className="is-deciding">
           <span>
             You would pay
             <small>No loan covers these months.</small>
           </span>
-          <b>{money(delay.total)}</b>
+          <Figure of="delayTotal">{money(delay.total)}</Figure>
         </li>
       </ul>
       <h3>Refused, so you sell</h3>
       <ul className="facts">
         <li>
-          <span>Sale price after selling costs</span>
-          <b>{money(sale.price - sale.sellingCosts)}</b>
+          <span>{EXPLAINED_NAMES.saleAfterCosts.name}</span>
+          <Figure of="saleAfterCosts">{money(sale.price - sale.sellingCosts)}</Figure>
         </li>
         <li>
-          <span>After paying off both loans</span>
-          <b>{money(sale.afterPayoff)}</b>
+          <span>{EXPLAINED_NAMES.saleAfterPayoff.name}</span>
+          <Figure of="saleAfterPayoff">{money(sale.afterPayoff)}</Figure>
         </li>
         <li className="is-deciding">
           <span>
             {sale.profit >= 0 ? 'You would come out ahead by' : 'You would lose'}
             {sale.bringToClosing > 0 && <small>You would bring {money(sale.bringToClosing)} to the closing table.</small>}
           </span>
-          <b>{money(Math.abs(sale.profit))}</b>
+          <Figure of="saleProfit">{money(Math.abs(sale.profit))}</Figure>
         </li>
       </ul>
     </section>
@@ -259,10 +299,12 @@ function PlanBCard({ a }: { a: CompleteAssessment }) {
 }
 
 export function FailureList({ a }: { a: CompleteAssessment }) {
-  if (a.failures.length === 0) return null
+  // When the lender's no is the whole verdict, it is already the headline above this list.
+  const reasons = a.verdict === 'pass' ? a.failures.filter((f) => f !== 'lender_forbids_second') : a.failures
+  if (reasons.length === 0) return null
   return (
     <ul className="reasons">
-      {a.failures.map((f) => (
+      {reasons.map((f) => (
         <li key={f}>{FAILURES[f]}</li>
       ))}
     </ul>

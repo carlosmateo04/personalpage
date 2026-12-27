@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Verdict } from '@/engine'
 import { number, parseNumber, toFraction } from '@/format'
 import { Icon, type IconName } from './art'
@@ -139,6 +139,7 @@ export function NumberField({
   hint,
   max,
   optional,
+  required,
 }: {
   label: string
   value: number | null
@@ -149,9 +150,12 @@ export function NumberField({
   /** Largest value that makes sense, in the unit shown (75 for 75%). */
   max?: number
   optional?: boolean
+  /** Can never be empty: without a usable answer it goes back to the one it had. */
+  required?: boolean
 }) {
   const id = useId()
   const ref = useRef<HTMLInputElement>(null)
+  const held = useRef(value)
   const [text, setText] = useState(() => asTyped(value, unit))
   const [tooBig, setTooBig] = useState(false)
 
@@ -174,8 +178,9 @@ export function NumberField({
     const parsed = parseNumber(next)
     const over = parsed !== null && max !== undefined && parsed > max
     setTooBig(over)
-    if (over) return
-    onChange(isShare(unit) ? toFraction(parsed) : parsed)
+    // A number that makes no sense is no answer. Half of it, as typed so far, is not one either.
+    if (over || parsed === null) onChange(required ? held.current : null)
+    else onChange(isShare(unit) ? toFraction(parsed) : parsed)
   }
 
   const note = tooBig ? `The most this can be is ${number(max!)}${SUFFIX[unit]}.` : hint
@@ -185,22 +190,26 @@ export function NumberField({
         {label}
         {optional && value === null && <span className="tag">optional</span>}
       </label>
-      <span className="field-box">
+      <span className="field-box" onClick={() => ref.current?.focus()}>
         {unit === 'money' && <span aria-hidden="true">$</span>}
         <input
           ref={ref}
           id={id}
           inputMode="decimal"
           autoComplete="off"
-          placeholder={big ? '0' : '?'}
+          placeholder={value !== null ? asTyped(value, unit) : big ? '0' : '?'}
           value={text}
           // Keeps the $ or % beside the number instead of at the far edge.
           style={big ? { width: `${Math.max(1, text.length) + 0.6}ch` } : undefined}
           aria-invalid={tooBig}
           aria-describedby={note ? `${id}-note` : undefined}
           onChange={(e) => type(e.target.value, e.target.selectionStart ?? e.target.value.length)}
-          onFocus={(e) => e.target.select()}
+          onFocus={(e) => {
+            held.current = value
+            e.target.select()
+          }}
           onBlur={() => {
+            if (tooBig && !required) return
             setTooBig(false)
             setText(asTyped(value, unit))
           }}
@@ -268,7 +277,8 @@ export function Slider({
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
-  useEffect(() => {
+  // Closing before the sheet leaves the page is what sends focus back to the button that opened it.
+  useLayoutEffect(() => {
     const el = ref.current
     if (el && !el.open) el.showModal()
     return () => el?.close()

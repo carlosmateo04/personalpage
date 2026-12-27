@@ -1,4 +1,5 @@
 import { loanForPayment, monthlyPayment } from './plan'
+import { DELAY_MONTHS, STRESS, delayedRefinance, sellInstead, stressTest } from './scenarios'
 import type { PlanInputs, PlanResult } from './types'
 
 /** Figures the app can open to show how they were worked out. */
@@ -23,7 +24,14 @@ export const EXPLAINED = [
   'monthlyProfit',
   'coverage',
   'profitAtValueLimit',
-] as const satisfies readonly (keyof PlanResult)[]
+  'stressExtraCash',
+  'delayPayments',
+  'extensionFee',
+  'delayTotal',
+  'saleAfterCosts',
+  'saleAfterPayoff',
+  'saleProfit',
+] as const
 
 export type ExplainedKey = (typeof EXPLAINED)[number]
 
@@ -45,6 +53,8 @@ export interface Explanation {
   key: ExplainedKey
   value: number | null
   terms: Term[]
+  /** Optional figures that are not known. They are left out of `value`, never counted as zero in silence. */
+  leftOut: (keyof PlanInputs)[]
 }
 
 /** Runs the steps in order, starting from zero. Used to prove that what is shown is what was calculated. */
@@ -71,8 +81,42 @@ type Extra = Pick<Term, 'pct' | 'result' | 'inputs'>
 const plus = (label: string, value: number, extra: Extra): Term => ({ op: '+', label, value, as: 'money', ...extra })
 const minus = (label: string, value: number, extra: Extra): Term => ({ op: '-', label, value, as: 'money', ...extra })
 
+const OPTIONAL_IN: Partial<Record<ExplainedKey, keyof PlanInputs>> = {
+  firstLoan: 'firstMaxPctOfArv',
+  incomeBeforeReserves: 'otherMonthly',
+  extensionFee: 'firstExtensionPct',
+  delayTotal: 'firstExtensionPct',
+}
+
 export function explain(key: ExplainedKey, i: PlanInputs, r: PlanResult): Explanation {
-  return { key, value: r[key], terms: termsFor(key, i, r) }
+  const optional = OPTIONAL_IN[key]
+  return {
+    key,
+    value: valueOf(key, i, r),
+    terms: termsFor(key, i, r),
+    leftOut: optional && i[optional] === null ? [optional] : [],
+  }
+}
+
+function valueOf(key: ExplainedKey, i: PlanInputs, r: PlanResult): number | null {
+  switch (key) {
+    case 'stressExtraCash':
+      return stressTest(i, r).extraFromMe
+    case 'delayPayments':
+      return delayedRefinance(i, r).payments
+    case 'extensionFee':
+      return delayedRefinance(i, r).extensionFee
+    case 'delayTotal':
+      return delayedRefinance(i, r).total
+    case 'saleAfterCosts':
+      return i.arv - sellInstead(i, r).sellingCosts
+    case 'saleAfterPayoff':
+      return sellInstead(i, r).afterPayoff
+    case 'saleProfit':
+      return sellInstead(i, r).profit
+    default:
+      return r[key]
+  }
 }
 
 function termsFor(key: ExplainedKey, i: PlanInputs, r: PlanResult): Term[] {
@@ -84,6 +128,7 @@ function termsFor(key: ExplainedKey, i: PlanInputs, r: PlanResult): Term[] {
     as: 'number',
     inputs: refiTerms,
   }
+  const neverBelowZero: Term = { op: 'max', label: 'neverBelowZero', value: 0, as: 'money' }
 
   switch (key) {
     case 'firstLoan': {
@@ -201,6 +246,7 @@ function termsFor(key: ExplainedKey, i: PlanInputs, r: PlanResult): Term[] {
         plus('incomeBeforeReserves', r.incomeBeforeReserves, { result: 'incomeBeforeReserves' }),
         { op: '÷', label: 'refiMinCoverage', value: i.refiMinCoverage, as: 'number', inputs: ['refiMinCoverage'] },
         loanPerDollar,
+        neverBelowZero,
       ]
 
     case 'cashFlowLimit':
@@ -209,6 +255,7 @@ function termsFor(key: ExplainedKey, i: PlanInputs, r: PlanResult): Term[] {
         minus('reservesMonthly', r.reservesMonthly, { pct: i.reservesPct, inputs: ['rent', 'reservesPct'] }),
         minus('minMonthlyProfit', i.minMonthlyProfit, { inputs: ['minMonthlyProfit'] }),
         loanPerDollar,
+        neverBelowZero,
       ]
 
     case 'newLoan':
@@ -216,7 +263,6 @@ function termsFor(key: ExplainedKey, i: PlanInputs, r: PlanResult): Term[] {
         plus('cashFlowLimit', r.cashFlowLimit, { result: 'cashFlowLimit' }),
         { op: 'min', label: 'coverageLimit', value: r.coverageLimit, as: 'money', result: 'coverageLimit' },
         { op: 'min', label: 'valueLimit', value: r.valueLimit, as: 'money', result: 'valueLimit' },
-        { op: 'max', label: 'neverBelowZero', value: 0, as: 'money' },
       ]
 
     case 'refinanceCash':
@@ -272,6 +318,56 @@ function termsFor(key: ExplainedKey, i: PlanInputs, r: PlanResult): Term[] {
           result: 'valueLimit',
           inputs: refiTerms,
         }),
+      ]
+
+    case 'stressExtraCash': {
+      const extraRenovation = i.renovation * STRESS.renovationOver
+      return [
+        plus('extraRenovation', extraRenovation, { pct: STRESS.renovationOver, inputs: ['renovation'] }),
+        plus('contingency', extraRenovation * i.contingencyPct, { pct: i.contingencyPct, inputs: ['contingencyPct'] }),
+        plus('extraMonths', r.carryMonthly * i.monthsToRefinance * STRESS.timeOver, {
+          result: 'carryMonthly',
+          inputs: ['monthsToRefinance'],
+        }),
+      ]
+    }
+
+    case 'delayPayments':
+      return [
+        plus('carryMonthly', r.carryMonthly, { result: 'carryMonthly' }),
+        { op: '×', label: 'delayMonths', value: DELAY_MONTHS, as: 'number' },
+      ]
+
+    case 'extensionFee':
+      if (i.firstExtensionPct === null) return []
+      return [
+        plus('firstLoan', r.firstLoan, { result: 'firstLoan' }),
+        { op: '×', label: 'firstExtensionPct', value: i.firstExtensionPct, as: 'percent', inputs: ['firstExtensionPct'] },
+      ]
+
+    case 'delayTotal': {
+      const { payments, extensionFee } = delayedRefinance(i, r)
+      const terms = [plus('delayPayments', payments, { result: 'delayPayments' })]
+      if (extensionFee !== null) terms.push(plus('extensionFee', extensionFee, { result: 'extensionFee' }))
+      return terms
+    }
+
+    case 'saleAfterCosts':
+      return [
+        plus('arv', i.arv, { inputs: ['arv'] }),
+        minus('sellingCosts', i.arv * i.sellCostPct, { pct: i.sellCostPct, inputs: ['sellCostPct'] }),
+      ]
+
+    case 'saleAfterPayoff':
+      return [
+        plus('saleAfterCosts', i.arv - i.arv * i.sellCostPct, { result: 'saleAfterCosts' }),
+        minus('payoff', r.payoff, { result: 'payoff' }),
+      ]
+
+    case 'saleProfit':
+      return [
+        plus('saleAfterPayoff', sellInstead(i, r).afterPayoff, { result: 'saleAfterPayoff' }),
+        minus('myCash', r.myCash, { result: 'myCash' }),
       ]
   }
 }

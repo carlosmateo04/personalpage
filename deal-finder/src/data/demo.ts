@@ -1,5 +1,11 @@
 import { newDeal, setFigure, type Deal, type FigureKey } from './deal'
-import { defaultSettings } from './settings'
+import { defaultSettings, type Settings } from './settings'
+
+/** The example keeps its own rate, whatever the starting values for new houses become. */
+function exampleSettings(): Settings {
+  const base = defaultSettings()
+  return { ...base, defaults: { ...base.defaults, refiRate: 0.07 } }
+}
 
 /** The worked example from the plan. Illustrative figures, always labelled as a demo. */
 export function demoDeal(price: 150_000 | 80_000, today: string): Deal {
@@ -14,10 +20,9 @@ export function demoDeal(price: 150_000 | 80_000, today: string): Deal {
   ]
   let deal = newDeal(
     { id: `demo${price / 1000}`, address: `Example house at $${price / 1000},000`, area: 'baltimore_city' },
-    // The example keeps its own assumptions, whatever my defaults are.
-    defaultSettings(),
+    exampleSettings(),
     today,
   )
-  for (const [key, value] of known) deal = setFigure(deal, key, value, 'guess', today)
+  for (const [key, value] of known) deal = setFigure(deal, key, value, key === 'price' ? 'asking' : 'guess', today)
   return { ...deal, isDemo: true, secondHoldsReserve: false, reviewed: ['funding', 'refinance'] }
 }

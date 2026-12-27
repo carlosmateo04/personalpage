@@ -94,6 +94,8 @@ export interface PlanResult {
   refinanceCosts: number
   refinanceCash: number
   totalToPayBack: number
+  /** True when the refinance clears every loan, whether or not my own cash comes back too. */
+  paysOffLoans: boolean
   leftOver: number
   /** The single new loan that would pay back everything, including its own costs. */
   loanNeeded: number

@@ -1,9 +1,14 @@
 // Opens the app without a connection. Pages come from the network first, so an update is never
 // hidden behind an old copy. Built files have unique names, so the saved copy is always right.
-const CACHE = 'app-v1'
+const CACHE = 'app-v2'
+const BUILT = '/_next/static/'
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.add('/')).then(() => self.skipWaiting()))
+  event.waitUntil(
+    fetch('/')
+      .then(savePage)
+      .then(() => self.skipWaiting()),
+  )
 })
 
 self.addEventListener('activate', (event) => {
@@ -23,27 +28,39 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
-            const copy = response.clone()
-            event.waitUntil(caches.open(CACHE).then((cache) => cache.put('/', copy)))
-          }
+          // A page that could not be saved whole keeps the last whole one.
+          event.waitUntil(savePage(response.clone()).catch(() => {}))
           return response
         })
         .catch(() => caches.match('/')),
     )
-  } else if (url.pathname.startsWith('/_next/static/') || /\.(png|woff2)$/.test(url.pathname)) {
-    event.respondWith(
-      caches.match(request).then(
-        (saved) =>
-          saved ??
-          fetch(request).then((response) => {
-            if (response.ok) {
-              const copy = response.clone()
-              event.waitUntil(caches.open(CACHE).then((cache) => cache.put(request, copy)))
-            }
-            return response
-          }),
-      ),
-    )
+  } else if (url.pathname.startsWith(BUILT)) {
+    event.respondWith(caches.match(request).then((saved) => saved ?? fetch(request)))
   }
 })
+
+/** Saves a page together with every file it needs, and only then replaces the one saved before. */
+async function savePage(response) {
+  if (!response.ok) throw new Error(`The page answered ${response.status}`)
+  const cache = await caches.open(CACHE)
+  const needed = builtFiles(await response.clone().text(), location.origin)
+  await saveFiles(cache, needed)
+  for (const file of needed.filter((f) => f.endsWith('.css')))
+    needed.push(...builtFiles(await (await cache.match(file)).text(), file))
+  await saveFiles(cache, needed)
+  await cache.put('/', response)
+  // Files of older versions are never asked for again.
+  for (const { url } of await cache.keys()) if (url.includes(BUILT) && !needed.includes(url)) await cache.delete(url)
+}
+
+async function saveFiles(cache, files) {
+  const missing = []
+  for (const file of new Set(files)) if (!(await cache.match(file))) missing.push(file)
+  await cache.addAll(missing)
+}
+
+/** Full addresses of the built files named in a page, or in the url(...) of a stylesheet. */
+function builtFiles(text, base) {
+  const names = [...text.matchAll(/\/_next\/static\/[^"'\\\s?)]+|url\(["']?([^"')]+)/g)].map((m) => m[1] ?? m[0])
+  return names.map((name) => new URL(name, base).href).filter((href) => href.startsWith(location.origin + BUILT))
+}

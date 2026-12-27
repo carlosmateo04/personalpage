@@ -1,4 +1,4 @@
-import { readDeal, readPhoto, readSettings, type Photo, type Saved } from './backup'
+import { forgetLostPhotos, readDeal, readPhoto, readSettings, type Photo, type Saved } from './backup'
 import type { Deal } from './deal'
 import { defaultSettings, type Settings } from './settings'
 
@@ -59,10 +59,12 @@ export async function loadAll(): Promise<Loaded> {
         return []
       }
     })
+  const readable = readEach(photos ?? [], readPhoto)
   return {
     settings: readEach(settings ?? [], readSettings)[0] ?? defaultSettings(),
-    deals: readEach(deals ?? [], readDeal),
-    photos: readEach(photos ?? [], readPhoto),
+    deals: forgetLostPhotos(readEach(deals ?? [], readDeal), readable),
+    photos: readable,
+    // Counted while reading the three lists above.
     unreadable,
   }
 }
@@ -84,11 +86,16 @@ export const deleteDeal = (d: Deal) =>
     tx.objectStore('deals').delete(d.id)
     for (const id of d.photoIds) tx.objectStore('photos').delete(id)
   }, ['deals', 'photos'])
+
+function putAll(tx: IDBTransaction, saved: Saved) {
+  tx.objectStore('settings').put(saved.settings, 'me')
+  for (const d of saved.deals) tx.objectStore('deals').put(d)
+  for (const p of saved.photos) tx.objectStore('photos').put(p)
+}
+/** Leaves records that could not be read where they are. */
+export const saveAll = (saved: Saved) => write((tx) => putAll(tx, saved))
 export const replaceAll = (saved: Saved | null) =>
   write((tx) => {
     for (const name of STORES) tx.objectStore(name).clear()
-    if (!saved) return
-    tx.objectStore('settings').put(saved.settings, 'me')
-    for (const d of saved.deals) tx.objectStore('deals').put(d)
-    for (const p of saved.photos) tx.objectStore('photos').put(p)
+    if (saved) putAll(tx, saved)
   })

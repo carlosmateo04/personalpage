@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useContext, useState, type ReactNode } from 'react'
-import { explain, type CompleteAssessment, type ExplainedKey, type PlanInputs, type Term } from '@/engine'
+import { explain, type CompleteAssessment, type ExplainedKey, type PlanInputs, type PlanResult, type Term } from '@/engine'
 import { figureOrigin, toDraftInputs, type Deal, type FigureKey } from '@/data/deal'
 import type { Settings } from '@/data/settings'
 import { day, money, number, percent } from '@/format'
@@ -9,7 +9,20 @@ import { Icon } from './art'
 import { CONFIDENCE_NAMES, EXPLAINED_NAMES, FIGURE_NAMES, INPUT_NAMES, SOURCE_NAMES, termName } from './copy'
 import { IconButton, Sheet } from './parts'
 
-const Open = createContext<(key: ExplainedKey) => void>(() => {})
+/** Other numbers than the plan's own, such as the stress test, with a note on each changed input. */
+export interface Scenario {
+  name: string
+  inputs: PlanInputs
+  result: PlanResult
+  changed: Partial<Record<keyof PlanInputs, string>>
+}
+
+interface Opened {
+  figure: ExplainedKey
+  scenario?: Scenario
+}
+
+const Open = createContext<(opened: Opened) => void>(() => {})
 
 /** Lets any calculated figure inside it be opened to show its steps, sources and dates. */
 export function Explainable({
@@ -23,25 +36,28 @@ export function Explainable({
   settings: Settings
   children: ReactNode
 }) {
-  const [trail, setTrail] = useState<ExplainedKey[]>([])
-  const key = trail.at(-1)
+  const [trail, setTrail] = useState<Opened[]>([])
+  const top = trail.at(-1)
+  const before = trail.at(-2)
   return (
-    <Open.Provider value={(k) => setTrail([k])}>
+    <Open.Provider value={(opened) => setTrail([opened])}>
       {children}
-      {key && (
-        <Sheet title={EXPLAINED_NAMES[key].name} onClose={() => setTrail([])}>
-          {trail.length > 1 && (
+      {top && (
+        <Sheet title={EXPLAINED_NAMES[top.figure].name} onClose={() => setTrail([])}>
+          {before && (
             <div className="sheet-back">
               <IconButton name="back" label="Back" onClick={() => setTrail(trail.slice(0, -1))} />
-              <span>{EXPLAINED_NAMES[trail.at(-2)!].name}</span>
+              <span>{EXPLAINED_NAMES[before.figure].name}</span>
             </div>
           )}
+          {top.scenario && <p className="scenario">{top.scenario.name}</p>}
           <Steps
-            figure={key}
-            assessment={assessment}
+            {...top}
+            inputs={(top.scenario ?? assessment).inputs}
+            result={top.scenario?.result ?? assessment.expected}
             deal={deal}
             settings={settings}
-            onOpen={(k) => setTrail([...trail, k])}
+            onOpen={(figure) => setTrail([...trail, { figure, scenario: top.scenario }])}
           />
         </Sheet>
       )}
@@ -50,11 +66,12 @@ export function Explainable({
 }
 
 /** A calculated number. Tap it to see how it was worked out. */
-export function Figure({ of, children }: { of: ExplainedKey; children: ReactNode }) {
+export function Figure({ of, under, children }: { of: ExplainedKey; under?: Scenario; children: ReactNode }) {
   const open = useContext(Open)
   return (
-    <button type="button" className="figure" onClick={() => open(of)} aria-label={`${EXPLAINED_NAMES[of].name}: how this is worked out`}>
+    <button type="button" className="figure" onClick={() => open({ figure: of, scenario: under })}>
       {children}
+      <span className="sr-only">, see how this is worked out</span>
     </button>
   )
 }
@@ -65,20 +82,22 @@ const show = (t: Pick<Term, 'as' | 'value'>) =>
 
 function Steps({
   figure,
-  assessment,
+  scenario,
+  inputs,
+  result,
   deal,
   settings,
   onOpen,
-}: {
-  figure: ExplainedKey
-  assessment: CompleteAssessment
+}: Opened & {
+  inputs: PlanInputs
+  result: PlanResult
   deal: Deal
   settings: Settings
   onOpen: (key: ExplainedKey) => void
 }) {
-  const { inputs, expected } = assessment
-  const { value, terms } = explain(figure, inputs, expected)
-  const visible = terms.filter((t) => t.op !== 'max' && !(t.op === '+' && t.value === 0))
+  const { value, terms, leftOut } = explain(figure, inputs, result)
+  // A floor is only worth showing when it is what decided the result.
+  const visible = terms.filter((t) => (t.op === 'max' ? t.value === value : !(t.op === '+' && t.value === 0)))
   const used = [...new Set(visible.flatMap((t) => t.inputs ?? []))]
   return (
     <>
@@ -100,6 +119,13 @@ function Steps({
             <span className="term-value">{show(t)}</span>
           </li>
         ))}
+        {leftOut.map((key) => (
+          <li key={key}>
+            <span className="term-sign" />
+            <span className="term-name">{INPUT_NAMES[key]}</span>
+            <span className="shaky">Not known, left out</span>
+          </li>
+        ))}
         <li className="term-total">
           <span className="term-sign">=</span>
           <span className="term-name">{EXPLAINED_NAMES[figure].name}</span>
@@ -112,7 +138,7 @@ function Steps({
         <>
           <h3>Where these numbers come from</h3>
           <ul className="origins">
-            {used.flatMap((key) => originRows(key, assessment, deal, settings))}
+            {used.flatMap((key) => originRows(key, inputs[key], deal, settings, scenario))}
           </ul>
         </>
       )}
@@ -137,13 +163,18 @@ function figuresBehind(key: keyof PlanInputs, deal: Deal): FigureKey[] {
   }
 }
 
-function originRows(key: keyof PlanInputs, assessment: CompleteAssessment, deal: Deal, settings: Settings): ReactNode[] {
+function originRows(
+  key: keyof PlanInputs,
+  now: PlanInputs[keyof PlanInputs],
+  deal: Deal,
+  settings: Settings,
+  scenario?: Scenario,
+): ReactNode[] {
   const saved = toDraftInputs(deal, settings)[key]
-  const now = assessment.inputs[key]
   if (key === 'minMonthlyProfit')
     return [<Row key={key} name={INPUT_NAMES[key]} value={money(settings.minMonthlyProfit)} from="My settings" />]
   if (typeof now === 'number' && now !== saved)
-    return [<Row key={key} name={INPUT_NAMES[key]} value={print(key, now)} from="What-if slider, not saved" shaky />]
+    return [<Row key={key} name={INPUT_NAMES[key]} value={print(key, now)} from={scenario?.changed[key] ?? 'What-if slider, not saved'} shaky />]
   return figuresBehind(key, deal).map((f) => {
     const origin = figureOrigin(deal, f)
     const value = deal.figures[f].value

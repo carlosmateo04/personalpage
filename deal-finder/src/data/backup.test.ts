@@ -7,7 +7,7 @@ import { defaultSettings } from './settings'
 const today = '2026-12-27'
 const saved: Saved = {
   settings: { ...defaultSettings(), setupDone: true, minMonthlyProfit: 175 },
-  deals: [setFigure(demoDeal(80_000, today), 'renovation', 51_000, 'signed_bid', today)],
+  deals: [{ ...setFigure(demoDeal(80_000, today), 'renovation', 51_000, 'signed_bid', today), photoIds: ['p1'] }],
   photos: [{ id: 'p1', dealId: 'demo80', dataUrl: 'data:image/jpeg;base64,AAAA' }],
 }
 const roundTrip = (change: (raw: any) => void) => {
@@ -50,6 +50,29 @@ describe('backup', () => {
   test('keeps a figure missing when an older backup does not have it', () => {
     const r = roundTrip((raw) => delete raw.deals[0].figures.otherMonthly)
     expect(r.ok && r.saved.deals[0]!.figures.otherMonthly.value).toBeNull()
+  })
+
+  test('forgets a photo that was never saved, so it cannot count for a Go', () => {
+    const r = roundTrip((raw) => raw.deals[0].photoIds.push('lost'))
+    expect(r.ok && r.saved.deals[0]!.photoIds).toEqual(['p1'])
+  })
+
+  test('a starting number I cleared stays cleared', () => {
+    const r = roundTrip((raw) => delete raw.settings.defaults.vacancyPct)
+    expect(r.ok && 'vacancyPct' in r.saved.settings.defaults).toBe(false)
+  })
+
+  test('takes the asking price from the price when an older backup did not store it', () => {
+    const asking = roundTrip((raw) => {
+      delete raw.deals[0].askingPrice
+      raw.deals[0].figures.price.source = 'asking'
+    })
+    expect(asking.ok && asking.saved.deals[0]!.askingPrice).toBe(80_000)
+    const offer = roundTrip((raw) => {
+      delete raw.deals[0].askingPrice
+      raw.deals[0].figures.price.source = 'my_offer'
+    })
+    expect(offer.ok && offer.saved.deals[0]!.askingPrice).toBeNull()
   })
 
   test('drops a link that is not a web address', () => {

@@ -16,7 +16,7 @@ npm run dev        # http://localhost:3000
 
 | Command | What it does |
 | --- | --- |
-| `npm test` | Every calculation, verdict, explanation and backup test |
+| `npm test` | Every calculation, verdict, explanation, saving and backup test |
 | `npm run typecheck` | Types only |
 | `npm run build && npm start` | The production app, installable on a phone |
 | `npm run preview` | The same app as static files in `preview/` |
@@ -40,10 +40,16 @@ src/ui/         Screens. copy.ts holds the words for results
 
 - A missing value is `null` and stops the verdict. It is never read as zero.
 - Every figure stores its source and date. A guess or an unverified loan term cannot lead to Go.
+- Typing over a number drops its source. A new loan term is no longer the lender's quote.
+- An optional figure that is not known, such as ground rent, is named as left out and holds back a Go.
+- Limits are compared in whole dollars, as they are shown.
 - Decisions use the low or middle value and rent. The high figure is only shown.
 - The stress test reruns the whole plan with higher costs, so both loans grow with the overrun, as in the
   worked example. The app also shows the cash needed if neither lender raises its loan.
-- "Before you close" checks do not hold back a Go, but the app says the deal is not ready to close.
+- "Before you close" checks do not hold back a Go, but the app says the deal is not ready to close. A
+  problem found in any check does hold it back.
+- A warning stays on screen until every change is really saved. Data that cannot be opened is never
+  shown as an empty app or written over.
 
 ## Data
 

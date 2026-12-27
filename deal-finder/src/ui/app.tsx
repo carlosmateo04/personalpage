@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect } from 'react'
-import { start, useApp } from '@/data/store'
+import { useEffect, useRef } from 'react'
+import { continueWithoutSaving, start, useApp } from '@/data/store'
 import { Icon, Marble } from './art'
 import { APP_NAME } from './copy'
 import { Button } from './parts'
@@ -26,9 +26,20 @@ export function App() {
     if (settings.theme === 'system') document.documentElement.removeAttribute('data-app-theme')
     else document.documentElement.setAttribute('data-app-theme', settings.theme)
   }, [phase, settings.theme])
+
+  // A new screen starts at the top, and screen readers start at its heading.
   const place = toHash(route)
+  const shown = useRef(place)
   useEffect(() => {
-    window.scrollTo(0, 0)
+    if (shown.current === place) return
+    shown.current = place
+    const part = document.getElementById(place.endsWith('-photos') ? 'photos' : '')
+    const start = part ?? document.querySelector<HTMLElement>('h1')
+    if (part) part.scrollIntoView()
+    else window.scrollTo(0, 0)
+    if (!start) return
+    start.tabIndex = -1
+    start.focus({ preventScroll: true })
   }, [place])
 
   if (phase === 'loading')
@@ -39,13 +50,31 @@ export function App() {
       </div>
     )
 
+  if (phase === 'closed')
+    return (
+      <main className="screen empty">
+        <Marble size={150} mood="stop" />
+        <h1>Your saved houses could not be opened</h1>
+        <p>Nothing was deleted. Close other tabs with {APP_NAME} in them, then try again.</p>
+        <Button onClick={() => window.location.reload()}>Try again</Button>
+        <button type="button" className="quiet" onClick={continueWithoutSaving}>
+          Use it without saving
+        </button>
+      </main>
+    )
+
   const tabs = settings.setupDone && (route.screen === 'deals' || route.screen === 'me')
   return (
     <div className={`app ${tabs ? 'has-tabs' : ''}`}>
       {saving === 'failing' && (
         <p className="banner" role="alert">
-          Your last change was not saved. This browser may be blocking storage or be out of space. Copy a backup from Me before
-          you close the app.
+          Some changes are not saved. This browser may be blocking storage or be out of space. Save a backup from Me before you
+          close the app.
+        </p>
+      )}
+      {saving === 'off' && (
+        <p className="banner" role="status">
+          Nothing you do now is saved. Reload the page to try opening your saved houses again.
         </p>
       )}
       {unreadable > 0 && (
@@ -90,5 +119,5 @@ function Screen() {
   if (route.screen === 'one-loan') return <OneLoanScreen deal={deal} settings={settings} />
   if (route.step === 'checks') return <ChecksScreen deal={deal} />
   if (route.step === 'decision') return <DecisionScreen deal={deal} settings={settings} />
-  return <StepScreen deal={deal} step={route.step} settings={settings} />
+  return <StepScreen deal={deal} step={route.step} question={route.question} settings={settings} />
 }
