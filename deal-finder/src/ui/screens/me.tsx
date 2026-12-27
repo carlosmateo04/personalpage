@@ -11,6 +11,7 @@ import { Marble } from '../art'
 import { APP_NAME, FIGURE_NAMES } from '../copy'
 import { Flow } from '../flow'
 import { Button, Chips, NumberField, Sheet, type Unit } from '../parts'
+import { leaveTo } from '../router'
 
 const setLimit = (key: keyof Settings['limits']) => (value: number | null) => {
   if (value !== null) updateSettings((s) => ({ ...s, limits: { ...s.limits, [key]: value } }))
@@ -25,12 +26,15 @@ export function SetupScreen() {
   return (
     <Flow
       doneLabel="Done"
-      onDone={() => updateSettings((s) => ({ ...s, setupDone: true }))}
+      onDone={() => {
+        updateSettings((s) => ({ ...s, setupDone: true }))
+        leaveTo({ screen: 'deals' })
+      }}
       questions={[
         {
           id: 'monthly',
           title: 'What is the most you would ever pay each month from your salary?',
-          hint: 'Leave it at $0 to protect your salary completely.',
+          hint: 'At $0, no plan may ask for your salary if all goes well. Each house also shows what bad luck could cost you.',
           body: (
             <>
               <div className="setup-art">
@@ -292,10 +296,14 @@ function DataPanel() {
           </p>
           <Button
             kind="danger"
-            onClick={() => {
-              restore(pending)
+            onClick={async () => {
               setPending(null)
-              setMessage({ text: 'Backup restored.' })
+              const kept = await restore(pending)
+              setMessage(
+                kept
+                  ? { text: 'Backup restored.' }
+                  : { text: 'The backup is on screen but could not be saved on this device. Keep the backup file.', bad: true },
+              )
             }}
           >
             Replace everything

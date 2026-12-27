@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Button, IconButton } from './parts'
-import { questionIn, useQuestion, withQuestion } from './router'
+import { showQuestion, useQuestion } from './router'
 
 export interface Question {
   id: string
@@ -24,7 +24,7 @@ export function Flow({
   label,
 }: {
   questions: Question[]
-  /** Should replace this screen, so Back does not return to an answered question. */
+  /** Should end with `leaveTo`, so Back does not return to an answered question. */
   onDone: () => void
   onExit?: () => void
   doneLabel?: string
@@ -33,7 +33,7 @@ export function Flow({
 }) {
   const inAddress = useQuestion()
   const heading = useRef<HTMLHeadingElement>(null)
-  /** The last question, kept on screen while the address already walks back over the earlier ones. */
+  /** The last question, kept on screen while `leaveTo` walks back over the earlier ones. */
   const leavingFrom = useRef<number | null>(null)
   const at = leavingFrom.current ?? inAddress
   // A question cannot be reached past one that must be answered, for example after a reload emptied it.
@@ -47,26 +47,18 @@ export function Flow({
     heading.current?.focus({ preventScroll: true })
   }, [q.id])
 
-  const show = (question: number) => {
-    window.location.hash = withQuestion(window.location.hash, question)
-  }
-  const back = () => (inAddress === index ? window.history.back() : show(index - 1))
+  // Otherwise answering the question in the way would jump straight to the one in the address.
+  const stray = inAddress > index && leavingFrom.current === null
+  useEffect(() => {
+    if (stray) showQuestion(index, 'replace')
+  }, [stray, index])
+
+  const back = () => (inAddress === index ? window.history.back() : showQuestion(index - 1))
   const forward = () => {
-    if (!last) return show(index + 1)
+    if (!last) return showQuestion(index + 1)
     if (leavingFrom.current !== null) return
     leavingFrom.current = index
-    if (inAddress !== index || index === 0) return onDone()
-    // Walk back over the earlier questions first, so Back from the next screen leaves them all behind.
-    let done = false
-    const finish = () => {
-      if (done) return
-      done = true
-      window.removeEventListener('hashchange', finish)
-      onDone()
-    }
-    window.addEventListener('hashchange', finish)
-    window.history.go(-index)
-    setTimeout(finish, 600)
+    onDone()
   }
 
   return (

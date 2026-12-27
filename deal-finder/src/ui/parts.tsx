@@ -140,6 +140,7 @@ export function NumberField({
   max,
   optional,
   required,
+  onLeave,
 }: {
   label: string
   value: number | null
@@ -152,6 +153,7 @@ export function NumberField({
   optional?: boolean
   /** Can never be empty: without a usable answer it goes back to the one it had. */
   required?: boolean
+  onLeave?: () => void
 }) {
   const id = useId()
   const ref = useRef<HTMLInputElement>(null)
@@ -209,6 +211,7 @@ export function NumberField({
             e.target.select()
           }}
           onBlur={() => {
+            onLeave?.()
             if (tooBig && !required) return
             setTooBig(false)
             setText(asTyped(value, unit))

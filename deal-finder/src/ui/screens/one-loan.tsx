@@ -48,6 +48,7 @@ function Sliders({
       setMoves({ ...moves, [key]: value })
   const changed = (Object.keys(start) as (keyof WhatIf)[]).some((k) => now[k] !== start[k])
   const heading = useRef<HTMLHeadingElement>(null)
+  const verdict = useRef<HTMLElement>(null)
   /** The buttons that were just pressed disappear, so the focus needs a new place. */
   const settle = () => {
     setMoves({})
@@ -65,7 +66,7 @@ function Sliders({
       <main className="screen">
         <TopBar title={deal.address} onBack={onBack} demo={deal.isDemo} />
 
-        <section className={`verdict-card verdict-card-${a.verdict}`} aria-live="polite">
+        <section ref={verdict} tabIndex={-1} className={`verdict-card verdict-card-${a.verdict}`} aria-live="polite">
           <VerdictBadge verdict={a.verdict} big />
           <p>{verdictSentence(a)}</p>
           <PriceCeilings a={a} />
@@ -73,9 +74,10 @@ function Sliders({
             <button
               type="button"
               className="quiet"
-              onClick={() =>
+              onClick={() => {
                 setMoves({ ...moves, price: fix.price, secondKind: fix.secondKind, secondHoldsReserve: fix.secondHoldsReserve })
-              }
+                verdict.current?.focus({ preventScroll: true })
+              }}
             >
               {fix.price < now.price ? `Try ${money(fix.price)}` : 'Try the plan that way'}
             </button>

@@ -1,7 +1,8 @@
 'use client'
 
+import { useRef } from 'react'
 import { evaluatePlan, exceeds, monthsUntilRefinance, type LenderPermission, type SecondLoanKind } from '@/engine'
-import { STEPS, assessDeal, changeSecondLoan, stepDone, type Deal, type StepId } from '@/data/deal'
+import { STEPS, assessDeal, changeFunding, stepDone, type Deal, type StepId } from '@/data/deal'
 import type { Settings } from '@/data/settings'
 import { updateDeal } from '@/data/store'
 import { money, number, todayIso } from '@/format'
@@ -9,7 +10,7 @@ import { SECOND_KINDS } from '../copy'
 import { FigureInput, LoanSource, RangeInput } from '../figure-input'
 import { Flow, type Question } from '../flow'
 import { Choices } from '../parts'
-import { go, goInstead } from '../router'
+import { go, leaveTo } from '../router'
 
 type FlowStep = Exclude<StepId, 'checks' | 'decision'>
 
@@ -36,17 +37,15 @@ export function StepScreen({
   const questions = QUESTIONS[step](deal, settings)
   const only = questions.find((q) => q.id === question)
   const finish = () => {
-    if (only) return window.history.length > 1 ? window.history.back() : goInstead({ screen: 'deal', id: deal.id })
+    if (only) return leaveTo(null, { screen: 'deal', id: deal.id })
     updateDeal(deal.id, (d) => (d.reviewed.includes(step) ? d : { ...d, reviewed: [...d.reviewed, step] }))
-    if (step === 'refinance') goInstead({ screen: 'one-loan', id: deal.id })
-    else {
-      const next = STEPS.slice(STEPS.indexOf(step) + 1).find((s) => !stepDone(deal, s, settings))
-      goInstead(next && next !== 'decision' ? { screen: 'step', id: deal.id, step: next } : { screen: 'deal', id: deal.id })
-    }
+    if (step === 'refinance') return leaveTo({ screen: 'one-loan', id: deal.id })
+    const next = STEPS.slice(STEPS.indexOf(step) + 1).find((s) => !stepDone(deal, s, settings))
+    leaveTo(next && next !== 'decision' ? { screen: 'step', id: deal.id, step: next } : { screen: 'deal', id: deal.id })
   }
   return (
     <Flow
-      key={`${step} ${question}`}
+      key={`${deal.id} ${step} ${question}`}
       questions={only ? [only] : questions}
       onDone={finish}
       onExit={() => go({ screen: 'deal', id: deal.id })}
@@ -212,7 +211,7 @@ function repairQuestions(deal: Deal): Question[] {
     {
       id: 'time',
       title: 'How long until you can refinance?',
-      hint: 'You pay for both loans every month until then.',
+      hint: 'You pay for what you borrowed every month until then.',
       body: (
         <>
           <div className="rows">
@@ -275,14 +274,7 @@ function fundingQuestions(deal: Deal, settings: Settings): Question[] {
       id: 'second',
       title: 'Where does the down payment come from?',
       hint: 'Ask the hard money lender first. If it covers the full price, set its share to 100% and you may need less here.',
-      body: (
-        <Choices<SecondLoanKind>
-          label="Second source of money"
-          options={(Object.keys(SECOND_KINDS) as SecondLoanKind[]).map((id) => ({ id, ...SECOND_KINDS[id] }))}
-          value={deal.secondKind}
-          onChange={(kind) => updateDeal(deal.id, (d) => changeSecondLoan(d, kind, todayIso()))}
-        />
-      ),
+      body: <SecondSource deal={deal} />,
       ready: true,
     },
   ]
@@ -331,7 +323,20 @@ function fundingQuestions(deal: Deal, settings: Settings): Question[] {
   return questions
 }
 
+function SecondSource({ deal }: { deal: Deal }) {
+  const opened = useRef(deal)
+  return (
+    <Choices<SecondLoanKind>
+      label="Second source of money"
+      options={(Object.keys(SECOND_KINDS) as SecondLoanKind[]).map((id) => ({ id, ...SECOND_KINDS[id] }))}
+      value={deal.secondKind}
+      onChange={(secondKind) => updateDeal(deal.id, (d) => changeFunding(d, { secondKind }, todayIso(), opened.current))}
+    />
+  )
+}
+
 function ReserveChoice({ deal, settings }: { deal: Deal; settings: Settings }) {
+  const opened = useRef(deal)
   const holds = deal.secondHoldsReserve
   const { totalFromMe, monthlyFromMe } = settings.limits
   const a = assessDeal(deal, settings)
@@ -358,7 +363,9 @@ function ReserveChoice({ deal, settings }: { deal: Deal; settings: Settings }) {
             { id: 'me', name: 'I pay it', note: noteFor(withPlan(false), 'From your own savings or salary.') },
           ]}
           value={holds ? 'loan' : 'me'}
-          onChange={(who) => updateDeal(deal.id, (d) => ({ ...d, secondHoldsReserve: who === 'loan' }))}
+          onChange={(who) =>
+            updateDeal(deal.id, (d) => changeFunding(d, { secondHoldsReserve: who === 'loan' }, todayIso(), opened.current))
+          }
         />
       )}
       {now ? (

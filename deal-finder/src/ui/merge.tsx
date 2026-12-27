@@ -31,7 +31,7 @@ export function MergeDiagram({ assessment }: { assessment: CompleteAssessment })
     { id: 'first', name: 'Hard money loan', value: r.firstLoan, color: 'var(--sky)', of: 'firstLoan' },
     { id: 'second', name: secondName(inputs.secondKind), value: r.secondLoan, color: 'var(--orange)', of: 'secondLoan' },
     { id: 'mine', name: 'My cash', value: r.myCash, color: 'var(--violet)', of: 'myCash' },
-    { id: 'costs', name: 'Refinance costs', value: r.loanNeeded - r.totalToPayBack, color: 'var(--stone)', of: 'loanNeeded' },
+    { id: 'costs', name: 'Refinance costs', value: r.loanNeeded - r.totalToPayBack, color: 'var(--stone)', of: 'loanNeededCosts' },
   ].filter((p) => p.value >= 0.5) as Part[]
 
   // Room for more lines of text when the letters are large for the screen.

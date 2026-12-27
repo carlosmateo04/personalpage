@@ -219,20 +219,54 @@ export function typeFigure(deal: Deal, key: FigureKey, value: number | null, tod
   return setFigure(deal, key, value, replaced ? (key === 'price' ? 'my_offer' : 'guess') : before.source, today)
 }
 
-/** A different second loan is a different lender: nothing the old one said or signed applies to it. */
-export function changeSecondLoan(deal: Deal, kind: SecondLoanKind, today: string): Deal {
-  if (kind === deal.secondKind) return deal
-  const askAgain = (id: CheckId): CheckResult => ({ ...deal.checks[id], status: 'not_checked', date: today })
+// --- What a change of plan or lender undoes -----------------------------------------------------
+
+/** Asks again what was cleared for the old plan. A problem someone found stays on record. */
+function askAgain(deal: Deal, ids: CheckId[], today: string): Deal['checks'] {
+  const checks = { ...deal.checks }
+  for (const id of ids) if (checks[id].status === 'clear') checks[id] = { ...checks[id], status: 'not_checked', date: today }
+  return checks
+}
+
+type FundingPlan = Pick<Deal, 'secondKind' | 'secondHoldsReserve'>
+
+/**
+ * Changes where the down payment comes from or what that loan covers. Lenders approved the old plan, so
+ * they must be asked again, and a different source is a different lender. `opened` is the deal as it was
+ * when I started choosing: picking its plan again brings everything back.
+ */
+export function changeFunding(deal: Deal, change: Partial<FundingPlan>, today: string, opened: Deal = deal): Deal {
+  const plan: FundingPlan = { secondKind: deal.secondKind, secondHoldsReserve: deal.secondHoldsReserve, ...change }
+  const isPlanOf = (d: Deal) => plan.secondKind === d.secondKind && plan.secondHoldsReserve === d.secondHoldsReserve
+  if (isPlanOf(deal)) return deal
+  if (isPlanOf(opened)) {
+    const { refinance_lender, lender_approval } = opened.checks
+    return {
+      ...deal,
+      ...plan,
+      lenderPermission: opened.lenderPermission,
+      loans: { ...deal.loans, second: opened.loans.second },
+      checks: { ...deal.checks, refinance_lender, lender_approval },
+    }
+  }
+  const next = { ...deal, ...plan, checks: askAgain(deal, ['refinance_lender', 'lender_approval'], today) }
+  if (plan.secondKind === deal.secondKind) return next
   return {
-    ...deal,
-    secondKind: kind,
+    ...next,
     lenderPermission: 'not_confirmed',
     loans: { ...deal.loans, second: { lender: '', status: 'unverified', date: today } },
-    checks: {
-      ...deal.checks,
-      refinance_lender: askAgain('refinance_lender'),
-      lender_approval: askAgain('lender_approval'),
-    },
+  }
+}
+
+/** A different lender has not quoted, allowed or approved anything yet. Naming one for the first time is no change. */
+export function changeLender(deal: Deal, loan: LoanId, lender: string, today: string): Deal {
+  const terms = deal.loans[loan]
+  if (terms.lender.trim() === '') return { ...deal, loans: { ...deal.loans, [loan]: { ...terms, lender } } }
+  return {
+    ...deal,
+    lenderPermission: loan === 'refinance' ? deal.lenderPermission : 'not_confirmed',
+    loans: { ...deal.loans, [loan]: { lender, status: 'unverified', date: today } },
+    checks: askAgain(deal, loan === 'first' ? ['lender_approval'] : ['refinance_lender', 'lender_approval'], today),
   }
 }
 
@@ -369,6 +403,29 @@ export function openFacts(deal: Deal): FactId[] {
   return open
 }
 
+/** Planning numbers nobody can confirm in advance. They never hold back a Go, so they must be easy to see. */
+const ASSUMPTIONS = [
+  'vacancyPct',
+  'maintenancePct',
+  'reservesPct',
+  'managementPct',
+  'contingencyPct',
+  'closingCostPct',
+  'monthsRenovation',
+  'monthsLicensing',
+  'monthsTenant',
+] as const satisfies FigureKey[]
+export type Assumption = (typeof ASSUMPTIONS)[number]
+
+/** The planning numbers I replaced with my own, next to the number I normally start from. */
+export function ownAssumptions(deal: Deal, settings: Settings): { figure: Assumption; value: number; usual: number | null }[] {
+  return ASSUMPTIONS.flatMap((figure) => {
+    const { value } = deal.figures[figure]
+    const usual = settings.defaults[figure] ?? null
+    return value === null || value === usual ? [] : [{ figure, value, usual }]
+  })
+}
+
 // --- What-if ---------------------------------------------------------------------------
 
 export interface WhatIf {
@@ -382,9 +439,8 @@ export interface WhatIf {
 
 /** The deal with slider values in it. They never inherit the source of the number they replace. */
 export function applyWhatIf(deal: Deal, w: Partial<WhatIf>, today: string): Deal {
-  if (w.secondKind !== undefined) deal = changeSecondLoan(deal, w.secondKind, today)
-  if (w.secondHoldsReserve !== undefined && w.secondHoldsReserve !== deal.secondHoldsReserve)
-    deal = { ...deal, secondHoldsReserve: w.secondHoldsReserve }
+  const { secondKind = deal.secondKind, secondHoldsReserve = deal.secondHoldsReserve } = w
+  deal = changeFunding(deal, { secondKind, secondHoldsReserve }, today)
   const changed = (key: FigureKey, value: number | undefined): value is number =>
     value !== undefined && deal.figures[key].value !== value
   let next = deal

@@ -1,16 +1,18 @@
 'use client'
 
 import { CHECKS, type CheckId, type CheckStatus } from '@/data/checks'
-import { openFacts, type Deal, type FactId } from '@/data/deal'
+import { openFacts, ownAssumptions, type Assumption, type Deal, type FactId, type StepId } from '@/data/deal'
+import type { Settings } from '@/data/settings'
 import { updateDeal } from '@/data/store'
-import { day, todayIso } from '@/format'
+import { day, number, percent, todayIso } from '@/format'
 import { Icon, Marble } from '../art'
-import { CHECK_STATUS_NAMES, CHECK_TEXT, FACTS } from '../copy'
+import { CHECK_STATUS_NAMES, CHECK_TEXT, FACTS, FIGURE_NAMES } from '../copy'
 import { Button, Chips, Confetti } from '../parts'
 import { go, toHash } from '../router'
 import { TopBar } from './one-loan'
 
-export function ChecksScreen({ deal }: { deal: Deal }) {
+export function ChecksScreen({ deal, settings }: { deal: Deal; settings: Settings }) {
+  const own = ownAssumptions(deal, settings)
   const open = openFacts(deal)
   const facts = open.filter((f): f is Exclude<FactId, `check:${string}` | `problem:${string}`> => !f.includes(':'))
   const askLender = deal.secondKind !== 'none' && deal.lenderPermission !== 'yes'
@@ -23,10 +25,10 @@ export function ChecksScreen({ deal }: { deal: Deal }) {
       <section className="checks-head">
         <Marble size={96} mood={left === 0 ? 'cheer' : 'thinking'} />
         <div>
-          <h2>{done ? 'Everything is confirmed' : left === 0 ? 'Ready for an offer' : `${left} still open`}</h2>
+          <h2>{done ? 'Every check is clear' : left === 0 ? 'Ready for an offer' : `${left} still open`}</h2>
           <p>
             {done
-              ? 'Nice work. Every check is clear.'
+              ? 'Nice work. You asked the hard questions first.'
               : left === 0
                 ? `${forClosing} more to finish before you close.`
                 : 'A house reaches Go only when all of these are clear.'}
@@ -79,6 +81,28 @@ export function ChecksScreen({ deal }: { deal: Deal }) {
         </section>
       )}
 
+      {own.length > 0 && (
+        <section className="panel">
+          <h2>Planning numbers you chose</h2>
+          <p>Nobody can confirm these in advance, so they do not hold back a Go. Make sure you believe them.</p>
+          <ul className="todo">
+            {own.map(({ figure, value, usual }) => (
+              <li key={figure}>
+                <a href={toHash({ screen: 'step', id: deal.id, ...ASKED_AT[figure] })}>
+                  <span>
+                    <strong>
+                      {FIGURE_NAMES[figure]}: {amount(figure, value)}
+                    </strong>
+                    {usual !== null && <small>You normally start from {amount(figure, usual)}</small>}
+                  </span>
+                  <Icon name="next" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section>
         <h2 className="section-title">Before you make an offer</h2>
         {CHECKS.filter((c) => c.when === 'before_offer').map((c) => (
@@ -88,7 +112,7 @@ export function ChecksScreen({ deal }: { deal: Deal }) {
 
       <section>
         <h2 className="section-title">Before you close</h2>
-        <p className="lead">People must finish these. They do not hold back an offer, but nothing is ready to close without them.</p>
+        <p className="lead">People must finish these. An unfinished one does not hold back an offer, but a problem does. Nothing is ready to close without them.</p>
         {CHECKS.filter((c) => c.when === 'before_closing').map((c) => (
           <CheckCard key={c.id} deal={deal} id={c.id} />
         ))}
@@ -98,6 +122,21 @@ export function ChecksScreen({ deal }: { deal: Deal }) {
     </main>
   )
 }
+
+const RENTING = { step: 'rent', question: 'shares' } as const
+const TIME = { step: 'repairs', question: 'time' } as const
+const ASKED_AT: Record<Assumption, { step: StepId; question: string }> = {
+  vacancyPct: RENTING,
+  maintenancePct: RENTING,
+  reservesPct: RENTING,
+  managementPct: RENTING,
+  contingencyPct: { step: 'repairs', question: 'contingency' },
+  closingCostPct: { step: 'funding', question: 'first' },
+  monthsRenovation: TIME,
+  monthsLicensing: TIME,
+  monthsTenant: TIME,
+}
+const amount = (figure: Assumption, value: number) => (figure.startsWith('months') ? number(value) : percent(value))
 
 const STATUSES: CheckStatus[] = ['clear', 'problem', 'needs_person', 'not_checked']
 

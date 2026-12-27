@@ -63,7 +63,9 @@ export interface CompleteAssessment {
   sale: SaleResult
   /** Highest price at which the expected case pays everything back, whatever my limits are. */
   highestPriceReturningCash: number | null
-  /** Highest realistic price, up to asking, at which every test passes. Set only when the deal fails as it stands. */
+  /** The highest realistic price at which every test passes, and the plan that allows it. Set only when the deal fails as it stands. */
+  best: Fix | null
+  /** What to change now: `best`, but never above the price being tested. */
   fix: Fix | null
 }
 
@@ -133,10 +135,13 @@ function highestPrice(passes: (price: number) => boolean, ceiling: number): numb
 
 type Arrangement = Pick<PlanInputs, 'secondKind' | 'secondHoldsReserve'>
 
-function findFix(inputs: PlanInputs, arrangements: Arrangement[], limits: Limits, lowestOffer: number): Fix | null {
+/** Searches past the price being tested, so the answer is the same whatever I offer. */
+const searchUpTo = (inputs: PlanInputs) => Math.max(inputs.price, inputs.arv * 2)
+
+function findBest(inputs: PlanInputs, arrangements: Arrangement[], limits: Limits, lowestOffer: number): Fix | null {
   let best: Fix | null = null
   for (const arrangement of arrangements) {
-    const price = highestPrice((p) => numbersWork({ ...inputs, ...arrangement, price: p }, limits), inputs.price)
+    const price = highestPrice((p) => numbersWork({ ...inputs, ...arrangement, price: p }, limits), searchUpTo(inputs))
     if (price === null || price < lowestOffer) continue
     if (best === null || price > best.price) best = { price, ...arrangement, changesPlan: arrangement !== arrangements[0] }
   }
@@ -150,17 +155,17 @@ function arrangementsToTry({ secondKind, secondHoldsReserve }: PlanInputs): Arra
 }
 
 /** The first lender said no, so the only plan left without finding a new source is paying the down payment myself. */
-function fixWithoutSecondLoan(inputs: PlanInputs, limits: Limits, lowestOffer: number): Fix | null {
-  const fix = findFix(inputs, [{ secondKind: 'none', secondHoldsReserve: false }], limits, lowestOffer)
-  return fix && { ...fix, changesPlan: true }
+function bestWithoutSecondLoan(inputs: PlanInputs, limits: Limits, lowestOffer: number): Fix | null {
+  const best = findBest(inputs, [{ secondKind: 'none', secondHoldsReserve: false }], limits, lowestOffer)
+  return best && { ...best, changesPlan: true }
 }
 
-function highestPriceReturningCash(inputs: PlanInputs, fix: Fix | null): number | null {
+function highestPriceReturningCash(inputs: PlanInputs, best: Fix | null): number | null {
   const search = (plan: PlanInputs) =>
-    highestPrice((price) => evaluatePlan({ ...plan, price }).leftOver >= 0, Math.max(inputs.price, inputs.arv * 2))
+    highestPrice((price) => evaluatePlan({ ...plan, price }).leftOver >= 0, searchUpTo(inputs))
   const current = search(inputs)
   // The suggested plan can allow a higher price than the current one. Then this price belongs to that plan too.
-  return fix && (current === null || fix.price > current) ? search({ ...inputs, secondHoldsReserve: fix.secondHoldsReserve }) : current
+  return best && (current === null || best.price > current) ? search({ ...inputs, secondHoldsReserve: best.secondHoldsReserve }) : current
 }
 
 export function assess({ inputs: draft, askingPrice, limits, permission, open }: AssessRequest): Assessment {
@@ -175,11 +180,12 @@ export function assess({ inputs: draft, askingPrice, limits, permission, open }:
   const forbidden = borrowsDownPayment && permission === 'no'
   const permissionOpen = borrowsDownPayment && permission === 'not_confirmed'
   const lowestOffer = (askingPrice ?? inputs.price) * limits.lowestOfferPct
-  const fix = forbidden
-    ? fixWithoutSecondLoan(inputs, limits, lowestOffer)
+  const best = forbidden
+    ? bestWithoutSecondLoan(inputs, limits, lowestOffer)
     : failures.length > 0
-      ? findFix(inputs, arrangementsToTry(inputs), limits, lowestOffer)
+      ? findBest(inputs, arrangementsToTry(inputs), limits, lowestOffer)
       : null
+  const fix = best && { ...best, price: Math.min(best.price, inputs.price) }
 
   let verdict: Verdict
   if (forbidden || failures.length > 0) verdict = fix ? 'negotiate' : 'pass'
@@ -197,7 +203,8 @@ export function assess({ inputs: draft, askingPrice, limits, permission, open }:
     stress,
     delay: delayedRefinance(inputs, expected),
     sale: sellInstead(inputs, expected),
-    highestPriceReturningCash: highestPriceReturningCash(inputs, forbidden ? null : fix),
+    highestPriceReturningCash: highestPriceReturningCash(inputs, forbidden ? null : best),
+    best,
     fix,
   }
 }

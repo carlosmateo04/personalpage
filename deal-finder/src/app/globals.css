@@ -54,7 +54,7 @@
 
 * { box-sizing: border-box; min-width: 0; }
 /* Keeps a focused field clear of the bars fixed to the top and bottom. */
-html { scroll-padding: 80px 0 110px; }
+html { scroll-padding: 104px 0 140px; }
 body {
   margin: 0;
   background: var(--bg);
@@ -99,8 +99,11 @@ img { display: block; max-width: 100%; }
 }
 .splash { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 8px; font-size: 34px; }
 .banner { margin: 12px 18px 0; padding: 12px 16px; border-radius: 14px; background: var(--stop-wash); color: var(--stop-text); }
+.banner-stay { position: sticky; top: calc(8px + env(safe-area-inset-top)); z-index: 6; box-shadow: 0 0 0 8px var(--bg); }
+.app:has(> .banner-stay) .flow-top { position: static; }
 .lead { color: var(--muted); }
 .fine { font-size: 15px; color: var(--muted); }
+.warn .quiet { margin: 4px 0 -4px -16px; color: inherit; text-align: left; }
 .warn { padding: 12px 14px; border-radius: 14px; background: var(--check-wash); color: var(--check-text); }
 .section-title { margin-bottom: 10px; }
 .section-title + .lead { margin: -4px 0 12px; }
@@ -235,7 +238,7 @@ label.btn:focus-within { outline: 3px solid var(--sky); outline-offset: 3px; }
 .deal:active { transform: translateY(var(--press)); box-shadow: none; }
 .deal-photo { position: relative; height: 132px; background: var(--sky-wash); }
 .deal-photo > img { width: 100%; height: 100%; object-fit: cover; }
-.deal-photo .demo { position: absolute; top: 12px; left: 12px; }
+.deal-tags { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
 .no-photo { height: 100%; display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
 .no-photo .rowhouse { width: 84px; flex: none; margin: 0 -7px; }
 .no-photo span { position: absolute; top: 12px; right: 14px; font-size: 15px; color: var(--muted); }
@@ -248,7 +251,7 @@ label.btn:focus-within { outline: 3px solid var(--sky); outline-offset: 3px; }
 .deal dl div { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; }
 .deal dt { font-size: 14px; line-height: 1.25; color: var(--muted); }
 .deal dd { font-size: 20px; font-weight: 600; }
-.deal-left .deal-photo > :not(.demo) { opacity: 0.5; }
+.deal-left .deal-photo > img, .deal-left .rowhouse { opacity: 0.5; }
 
 /* Panels and lists of facts ------------------------------------------------------------------------ */
 
@@ -487,13 +490,24 @@ input::placeholder { color: var(--muted); opacity: 0.9; }
 .marble-cheer { animation: hop 520ms ease-out 2; }
 @keyframes hop { 40% { transform: translateY(-10px); } }
 
+@media (max-width: 330px) {
+  .field-row { grid-template-columns: 1fr; }
+  .field-row .field-box { justify-content: flex-end; }
+}
+
 /* Very large letters on a phone leave room for about ten words a line. Things stack instead. */
 @media (max-width: 280px) {
   .topbar { flex-wrap: wrap; }
   .topbar h1 { flex-basis: 100%; order: 1; padding-left: 10px; }
   .topbar .demo { margin-left: auto; }
-  .field-row { grid-template-columns: 1fr; }
-  .field-row .field-box { justify-content: flex-end; }
+  .field-big .field-box { padding: 14px 10px; font-size: 28px; }
+  .field-big .field-box > span { font-size: 22px; }
+  .slider { grid-template-columns: 1fr; }
+  .terms li { grid-template-columns: auto 1fr; }
+  .terms li > :last-child { grid-column: 2; }
+  .origins li { flex-wrap: wrap; }
+  .ceilings li { padding: 10px; }
+  .empty svg { max-width: 100%; }
   .tabs a svg, .no-photo span, .street-guide { display: none; }
   .stop { gap: 4px; }
   .stop-label { padding: 6px 4px; }

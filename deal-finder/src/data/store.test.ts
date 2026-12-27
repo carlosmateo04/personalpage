@@ -41,7 +41,11 @@ vi.mock('./storage', () => {
       disk.deals.set(d.id, d)
     }),
     deleteDeal: guarded('deleteDeal', (d) => disk.deals.delete(d.id)),
-    saveAll: guarded('saveAll', saveAll),
+    saveAll: guarded('saveAll', (saved, gone) => {
+      for (const id of gone.deals) disk.deals.delete(id)
+      for (const id of gone.photos) disk.photos.delete(id)
+      saveAll(saved)
+    }),
     replaceAll: guarded('replaceAll', (saved) => {
       disk.deals.clear()
       disk.photos.clear()
@@ -105,6 +109,36 @@ describe('a save that fails', () => {
     await settled()
     expect(store.getState().saving).toBe('ok')
     expect(disk.deals.size).toBe(0)
+  })
+})
+
+describe('a removal that fails', () => {
+  test('is finished before the warning goes away', async () => {
+    const store = await open()
+    store.addDeal(demoDeal(80_000, '2026-12-27'))
+    store.addDeal(demoDeal(150_000, '2026-12-27'))
+    store.addPhotos('demo150', [jpeg])
+    await settled()
+    const [photo] = store.getState().deals.find((d) => d.id === 'demo150')!.photoIds
+    disk.refuse.add('deleteDeal').add('deletePhoto')
+    store.removeDeal(store.getState().deals.find((d) => d.id === 'demo80')!)
+    store.removePhoto('demo150', photo!)
+    await settled()
+    expect(store.getState().saving).toBe('failing')
+    disk.refuse.clear()
+    store.updateSettings((s) => ({ ...s, minMonthlyProfit: 200 }))
+    await settled()
+    expect(store.getState().saving).toBe('ok')
+    expect([...disk.deals.keys()]).toEqual(['demo150'])
+    expect(disk.photos.size).toBe(0)
+  })
+
+  test('of a backup is not reported as restored', async () => {
+    const store = await open()
+    disk.refuse.add('replaceAll')
+    expect(await store.restore(store.savedData())).toBe(false)
+    disk.refuse.clear()
+    expect(await store.restore(store.savedData())).toBe(true)
   })
 })
 

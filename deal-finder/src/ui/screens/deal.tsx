@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Assessment } from '@/engine'
 import { CHECKS } from '@/data/checks'
 import { STEPS, assessDeal, openFacts, stepDone, toDraftInputs, type Deal, type StepId } from '@/data/deal'
@@ -175,11 +175,14 @@ function stepSummary(deal: Deal, step: StepId, settings: Settings, a: Assessment
 function Photos({ deal }: { deal: Deal }) {
   const { photos } = useApp()
   const [open, setOpen] = useState<string | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   const shown = deal.photoIds.flatMap((id) => (photos[id] ? [photos[id]] : []))
   const current = shown.find((p) => p.id === open)
   return (
     <section className="panel" id="photos">
-      <h2>Photos</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        Photos
+      </h2>
       {shown.length === 0 && <p>Without photos this house can be tested, but it cannot reach Go.</p>}
       {shown.length > 0 && (
         <ul className="photo-strip">
@@ -201,6 +204,8 @@ function Photos({ deal }: { deal: Deal }) {
             onClick={() => {
               removePhoto(deal.id, current.id)
               setOpen(null)
+              // The button that opened the photo is gone with it.
+              requestAnimationFrame(() => heading.current?.focus())
             }}
           >
             Remove this photo

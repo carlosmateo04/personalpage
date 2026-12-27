@@ -20,6 +20,7 @@ export const EXPLAINED = [
   'totalToPayBack',
   'leftOver',
   'loanNeeded',
+  'loanNeededCosts',
   'newPayment',
   'monthlyProfit',
   'coverage',
@@ -100,6 +101,8 @@ export function explain(key: ExplainedKey, i: PlanInputs, r: PlanResult): Explan
 
 function valueOf(key: ExplainedKey, i: PlanInputs, r: PlanResult): number | null {
   switch (key) {
+    case 'loanNeededCosts':
+      return r.loanNeeded * i.refiCostPct
     case 'stressExtraCash':
       return stressTest(i, r).extraFromMe
     case 'delayPayments':
@@ -268,7 +271,7 @@ function termsFor(key: ExplainedKey, i: PlanInputs, r: PlanResult): Term[] {
     case 'refinanceCash':
       return [
         plus('newLoan', r.newLoan, { result: 'newLoan' }),
-        minus('refinanceCosts', r.refinanceCosts, { pct: i.refiCostPct, inputs: ['refiCostPct'] }),
+        minus('loanNeededCosts', r.refinanceCosts, { pct: i.refiCostPct, inputs: ['refiCostPct'] }),
       ]
 
     case 'totalToPayBack':
@@ -318,6 +321,12 @@ function termsFor(key: ExplainedKey, i: PlanInputs, r: PlanResult): Term[] {
           result: 'valueLimit',
           inputs: refiTerms,
         }),
+      ]
+
+    case 'loanNeededCosts':
+      return [
+        plus('loanNeeded', r.loanNeeded, { result: 'loanNeeded' }),
+        { op: '×', label: 'refiCostPct', value: i.refiCostPct, as: 'percent', inputs: ['refiCostPct'] },
       ]
 
     case 'stressExtraCash': {
@@ -370,4 +379,12 @@ function termsFor(key: ExplainedKey, i: PlanInputs, r: PlanResult): Term[] {
         minus('myCash', r.myCash, { result: 'myCash' }),
       ]
   }
+}
+
+/**
+ * The steps worth showing. A floor or an amount of $0 only matters when it changes the result, but the
+ * first step always stays, because the others start from it.
+ */
+export function shownTerms({ terms, value }: Explanation): Term[] {
+  return terms.filter((t, at) => at === 0 || (t.op === 'max' ? t.value === value : t.op !== '+' || t.value !== 0))
 }

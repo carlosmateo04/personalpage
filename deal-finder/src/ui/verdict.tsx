@@ -1,6 +1,6 @@
 'use client'
 
-import { evaluatePlan, stressed, type Assessment, type CompleteAssessment, type PlanInputs } from '@/engine'
+import { evaluatePlan, stressed, type Assessment, type CompleteAssessment, type Fix, type PlanInputs } from '@/engine'
 import type { CheckId } from '@/data/checks'
 import type { Deal } from '@/data/deal'
 import { money } from '@/format'
@@ -62,19 +62,19 @@ export function PriceCeilings({ a }: { a: CompleteAssessment }) {
   if (a.verdict !== 'negotiate' && a.verdict !== 'pass') return null
   // Prices for a plan the lender has refused would only mislead.
   if (a.failures.includes('lender_forbids_second')) return null
-  const { fix, highestPriceReturningCash: ceiling } = a
+  const { best, highestPriceReturningCash: ceiling } = a
 
   const hopeful = (price: number): Scenario => {
     const plan: PlanInputs = { ...a.inputs, price }
     const result = evaluatePlan(plan)
     // When the plan as it stands cannot reach this price, it belongs to the suggested one.
-    const inputs = result.leftOver >= 0 || !fix ? plan : { ...plan, secondHoldsReserve: fix.secondHoldsReserve }
+    const inputs = result.leftOver >= 0 || !best ? plan : { ...plan, secondHoldsReserve: best.secondHoldsReserve }
     return { name: `At ${money(price)}, if all goes to plan`, inputs, result: evaluatePlan(inputs), changed: FOUND }
   }
-  const safe = (): Scenario => {
-    const inputs = stressed({ ...a.inputs, price: fix!.price, secondHoldsReserve: fix!.secondHoldsReserve })
+  const safe = ({ price, secondHoldsReserve }: Fix): Scenario => {
+    const inputs = stressed({ ...a.inputs, price, secondHoldsReserve })
     return {
-      name: `At ${money(fix!.price)}, if things go wrong`,
+      name: `At ${money(price)}, if things go wrong`,
       inputs,
       result: evaluatePlan(inputs),
       changed: { ...STRESS_NOTES, ...FOUND },
@@ -94,9 +94,9 @@ export function PriceCeilings({ a }: { a: CompleteAssessment }) {
       </li>
       <li>
         <span>Also keeps to your limits when things go wrong</span>
-        {fix ? (
-          <Figure of="leftOver" under={safe()}>
-            Up to {money(fix.price)}
+        {best ? (
+          <Figure of="leftOver" under={safe(best)}>
+            Up to {money(best.price)}
           </Figure>
         ) : (
           <b>No realistic price</b>

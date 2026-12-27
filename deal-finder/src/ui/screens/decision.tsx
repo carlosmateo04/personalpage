@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { exceeds } from '@/engine'
 import { CHECKS } from '@/data/checks'
-import { applyWhatIf, assessDeal, type Deal, type Decision } from '@/data/deal'
+import { applyWhatIf, assessDeal, ownAssumptions, type Deal, type Decision } from '@/data/deal'
 import type { Settings } from '@/data/settings'
 import { updateDeal } from '@/data/store'
 import { day, money, todayIso } from '@/format'
 import { Icon, Marble, type Mood } from '../art'
-import { CHECK_TEXT, VERDICTS, leftOverName, paysOffName } from '../copy'
+import { CHECK_TEXT, FIGURE_NAMES, VERDICTS, leftOverName, paysOffName } from '../copy'
 import { Explainable, Figure } from '../explain'
 import { Button, Confetti, VerdictBadge } from '../parts'
 import { go } from '../router'
@@ -22,15 +22,16 @@ export function DecisionScreen({ deal, settings }: { deal: Deal; settings: Setti
   const [justLeft, setJustLeft] = useState(false)
   const back = () => go({ screen: 'deal', id: deal.id })
   const left = deal.decision?.choice === 'walk_away'
-  // Deciding swaps the whole screen, so the focus moves to its new headline.
+  // Deciding or changing the plan swaps what this screen says, so the focus moves to its headline.
   const headline = useRef<HTMLHeadingElement>(null)
-  const wasLeft = useRef(left)
+  const says = `${deal.decision?.choice} ${a.status === 'complete' && a.verdict}`
+  const said = useRef(says)
   useEffect(() => {
-    if (wasLeft.current === left) return
-    wasLeft.current = left
+    if (said.current === says) return
+    said.current = says
     window.scrollTo(0, 0)
     headline.current?.focus({ preventScroll: true })
-  }, [left])
+  }, [says])
   const decide = (choice: Decision['choice'] | null) => {
     setJustLeft(choice === 'walk_away')
     updateDeal(deal.id, (d) => ({
@@ -83,6 +84,7 @@ export function DecisionScreen({ deal, settings }: { deal: Deal; settings: Setti
   const { fix, expected, stress } = a
   const refused = a.failures.includes('lender_forbids_second')
   const problems = CHECKS.filter((c) => a.open.includes(`problem:${c.id}`))
+  const own = ownAssumptions(deal, settings)
   const badLuckCash = expected.myCash + stress.extraFromMe
 
   return (
@@ -145,6 +147,11 @@ export function DecisionScreen({ deal, settings }: { deal: Deal; settings: Setti
           </li>
         </ul>
         <LenderAllows deal={deal} />
+        {own.length > 0 && a.verdict === 'go' && (
+          <p className="warn">
+            This rests on planning numbers you chose: {own.map((o) => FIGURE_NAMES[o.figure].split(',')[0]!.toLowerCase()).join(', ')}.
+          </p>
+        )}
 
         <PriceCeilings a={a} />
 
@@ -168,7 +175,7 @@ export function DecisionScreen({ deal, settings }: { deal: Deal; settings: Setti
           <section className="panel">
             <h2>{forPeople.length === 0 ? 'Ready to close' : 'Not ready to close yet'}</h2>
             {forPeople.length === 0 ? (
-              <p>The title search, inspection and lender approvals are done.</p>
+              <p>The title search, inspection and lender approvals are done. If the price or a loan changed since, ask the lenders again.</p>
             ) : (
               <>
                 <p>You can make an offer. People must still finish:</p>

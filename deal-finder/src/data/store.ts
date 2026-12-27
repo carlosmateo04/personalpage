@@ -39,13 +39,15 @@ let writes = 0
 let failures = 0
 /** After a failed "replace everything", old records are still on disk and must go before all is well. */
 let mustReplace = false
+/** Everything removed since the app opened, in case a removal has to be finished later. */
+const removed = { deals: new Set<string>(), photos: new Set<string>() }
 
 /**
  * Changes show at once and are saved after. A failed save is shown to the person, never swallowed,
- * and the warning stays until everything on screen has really been saved.
+ * and the warning stays until everything on screen has really been saved. Tells whether this one was.
  */
-async function persist(write: () => Promise<void>, replaces = false) {
-  if (state.saving === 'off') return
+async function persist(write: () => Promise<void>, replaces = false): Promise<boolean> {
+  if (state.saving === 'off') return false
   unfinished++
   writes++
   try {
@@ -53,15 +55,17 @@ async function persist(write: () => Promise<void>, replaces = false) {
     if (replaces) mustReplace = false
     if (state.saving === 'failing') {
       const before = failures
-      await (mustReplace ? storage.replaceAll : storage.saveAll)(savedData())
+      await (mustReplace ? storage.replaceAll(savedData()) : storage.saveAll(savedData(), removed))
       mustReplace = false
       if (failures === before) set({ saving: 'ok' })
     }
     otherTabs?.postMessage('saved')
+    return true
   } catch {
     failures++
     if (replaces) mustReplace = true
     set({ saving: 'failing' })
+    return false
   } finally {
     unfinished--
   }
@@ -155,7 +159,11 @@ export function updateDeal(id: string, change: (d: Deal) => Deal) {
 
 export function removeDeal(deal: Deal) {
   const photos = { ...state.photos }
-  for (const id of deal.photoIds) delete photos[id]
+  removed.deals.add(deal.id)
+  for (const id of deal.photoIds) {
+    removed.photos.add(id)
+    delete photos[id]
+  }
   set({ deals: state.deals.filter((d) => d.id !== deal.id), photos })
   void persist(() => storage.deleteDeal(deal))
 }
@@ -175,6 +183,7 @@ export function addPhotos(dealId: string, dataUrls: string[]) {
 export function removePhoto(dealId: string, photoId: string) {
   const deal = state.deals.find((d) => d.id === dealId)
   if (!deal) return
+  removed.photos.add(photoId)
   const after = { ...deal, photoIds: deal.photoIds.filter((id) => id !== photoId) }
   const { [photoId]: _gone, ...photos } = state.photos
   set({ deals: state.deals.map((d) => (d.id === dealId ? after : d)), photos })
@@ -185,14 +194,15 @@ export function savedData(): Saved {
   return { settings: state.settings, deals: state.deals, photos: Object.values(state.photos) }
 }
 
-export function restore(saved: Saved) {
+/** Tells whether the backup is really on this device now, not only on screen. */
+export function restore(saved: Saved): Promise<boolean> {
   set({
     settings: saved.settings,
     deals: saved.deals,
     photos: Object.fromEntries(saved.photos.map((p) => [p.id, p])),
     unreadable: 0,
   })
-  void persist(() => storage.replaceAll(saved), true)
+  return persist(() => storage.replaceAll(saved), true)
 }
 
 export function eraseEverything() {

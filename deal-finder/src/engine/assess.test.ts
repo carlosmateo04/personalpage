@@ -81,6 +81,15 @@ describe('the two price ceilings', () => {
   })
 })
 
+describe('the highest price inside my limits', () => {
+  test.each([25_000, 40_000, 60_000, 80_000])('does not depend on the $%i I am testing', (price) => {
+    const a = run(workedExample(price), { limits: { ...zero, lowestOfferPct: 0 } })
+    expect(a.best).toMatchObject({ price: 44_059, secondHoldsReserve: true })
+    expect(a.fix!.price).toBe(Math.min(price, 44_059))
+    expect(a.highestPriceReturningCash).toBeGreaterThanOrEqual(a.best!.price)
+  })
+})
+
 describe('the lowest offer I would make', () => {
   test('is a share of the asking price, even after I plan with less', () => {
     const limits = { ...zero, lowestOfferPct: 0.4 }

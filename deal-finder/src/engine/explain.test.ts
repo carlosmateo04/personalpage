@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { EXPLAINED, explain, replay } from './explain'
+import { EXPLAINED, explain, replay, shownTerms } from './explain'
 import { workedExample } from './fixtures'
 import { evaluatePlan } from './plan'
 import { delayedRefinance, sellInstead, stressTest } from './scenarios'
@@ -47,6 +47,26 @@ describe('explanations of what could go wrong', () => {
     expect(explain('saleAfterPayoff', inputs, result).value).toBe(sale.afterPayoff)
     expect(explain('saleProfit', inputs, result).value).toBe(sale.profit)
     expect(explain('stressExtraCash', inputs, result).value).toBe(stressTest(inputs, result).extraFromMe)
+  })
+})
+
+describe('the steps on screen', () => {
+  test.each([2_300, 600])('still add up to the result at a rent of $%i', (rent) => {
+    const inputs = workedExample(80_000, { rent, secondHoldsReserve: true })
+    const result = evaluatePlan(inputs)
+    for (const key of EXPLAINED) {
+      const e = explain(key, inputs, result)
+      expect(replay(shownTerms(e)), key).toBeCloseTo(e.value ?? 0, 4)
+      expect(shownTerms(e)[0], key).toEqual(e.terms[0])
+    }
+  })
+
+  test('refinance costs open to the loan they are a share of', () => {
+    const inputs = workedExample(150_000)
+    const result = evaluatePlan(inputs)
+    const e = explain('loanNeededCosts', inputs, result)
+    expect(Math.round(e.value!)).toBe(6_977)
+    expect(e.value).toBeCloseTo(result.loanNeeded - result.totalToPayBack, 6)
   })
 })
 

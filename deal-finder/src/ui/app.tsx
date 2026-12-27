@@ -15,7 +15,7 @@ import { OneLoanScreen } from './screens/one-loan'
 import { StepScreen } from './screens/steps'
 
 export function App() {
-  const { phase, settings, saving, unreadable } = useApp()
+  const { phase, settings, deals, saving, unreadable } = useApp()
   const route = useRoute()
 
   useEffect(() => {
@@ -28,19 +28,20 @@ export function App() {
   }, [phase, settings.theme])
 
   // A new screen starts at the top, and screen readers start at its heading.
-  const place = toHash(route)
+  const photos = route.screen === 'deal' && route.part === 'photos'
+  const place = [toHash(route), phase, settings.setupDone, deals.length === 0].join()
   const shown = useRef(place)
   useEffect(() => {
     if (shown.current === place) return
     shown.current = place
-    const part = document.getElementById(place.endsWith('-photos') ? 'photos' : '')
+    const part = photos ? document.getElementById('photos') : null
     const start = part ?? document.querySelector<HTMLElement>('h1')
     if (part) part.scrollIntoView()
     else window.scrollTo(0, 0)
     if (!start) return
     start.tabIndex = -1
     start.focus({ preventScroll: true })
-  }, [place])
+  }, [place, photos])
 
   if (phase === 'loading')
     return (
@@ -67,13 +68,13 @@ export function App() {
   return (
     <div className={`app ${tabs ? 'has-tabs' : ''}`}>
       {saving === 'failing' && (
-        <p className="banner" role="alert">
+        <p className="banner banner-stay" role="alert">
           Some changes are not saved. This browser may be blocking storage or be out of space. Save a backup from Me before you
           close the app.
         </p>
       )}
       {saving === 'off' && (
-        <p className="banner" role="status">
+        <p className="banner banner-stay" role="status">
           Nothing you do now is saved. Reload the page to try opening your saved houses again.
         </p>
       )}
@@ -117,7 +118,7 @@ function Screen() {
     )
   if (route.screen === 'deal') return <DealScreen deal={deal} settings={settings} />
   if (route.screen === 'one-loan') return <OneLoanScreen deal={deal} settings={settings} />
-  if (route.step === 'checks') return <ChecksScreen deal={deal} />
+  if (route.step === 'checks') return <ChecksScreen deal={deal} settings={settings} />
   if (route.step === 'decision') return <DecisionScreen deal={deal} settings={settings} />
   return <StepScreen deal={deal} step={route.step} question={route.question} settings={settings} />
 }

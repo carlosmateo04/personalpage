@@ -39,7 +39,11 @@ src/ui/         Screens. copy.ts holds the words for results
 ## Rules the code keeps
 
 - A missing value is `null` and stops the verdict. It is never read as zero.
-- Every figure stores its source and date. A guess or an unverified loan term cannot lead to Go.
+- Every figure stores its source and date. A guess about the price, value, rent, renovation, taxes,
+  insurance or the empty house, or an unverified loan term, cannot lead to Go.
+- Planning numbers such as vacancy and contingency cannot be confirmed in advance. They never hold back a
+  Go, but Checks and Decision name the ones I changed.
+- A different lender, or a second loan that covers more, starts the permission and approvals over.
 - Typing over a number drops its source. A new loan term is no longer the lender's quote.
 - An optional figure that is not known, such as ground rent, is named as left out and holds back a Go.
 - Limits are compared in whole dollars, as they are shown.

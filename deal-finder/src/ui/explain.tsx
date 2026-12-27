@@ -1,12 +1,12 @@
 'use client'
 
 import { createContext, useContext, useState, type ReactNode } from 'react'
-import { explain, type CompleteAssessment, type ExplainedKey, type PlanInputs, type PlanResult, type Term } from '@/engine'
+import { explain, shownTerms, type CompleteAssessment, type ExplainedKey, type PlanInputs, type PlanResult, type Term } from '@/engine'
 import { figureOrigin, toDraftInputs, type Deal, type FigureKey } from '@/data/deal'
 import type { Settings } from '@/data/settings'
 import { day, money, number, percent } from '@/format'
 import { Icon } from './art'
-import { CONFIDENCE_NAMES, EXPLAINED_NAMES, FIGURE_NAMES, INPUT_NAMES, SOURCE_NAMES, termName } from './copy'
+import { CONFIDENCE_NAMES, EXPLAINED_NAMES, explainedMeans, FIGURE_NAMES, INPUT_NAMES, SOURCE_NAMES, termName } from './copy'
 import { IconButton, Sheet } from './parts'
 
 /** Other numbers than the plan's own, such as the stress test, with a note on each changed input. */
@@ -43,7 +43,7 @@ export function Explainable({
     <Open.Provider value={(opened) => setTrail([opened])}>
       {children}
       {top && (
-        <Sheet title={EXPLAINED_NAMES[top.figure].name} onClose={() => setTrail([])}>
+        <Sheet key={trail.length} title={EXPLAINED_NAMES[top.figure].name} onClose={() => setTrail([])}>
           {before && (
             <div className="sheet-back">
               <IconButton name="back" label="Back" onClick={() => setTrail(trail.slice(0, -1))} />
@@ -95,13 +95,13 @@ function Steps({
   settings: Settings
   onOpen: (key: ExplainedKey) => void
 }) {
-  const { value, terms, leftOut } = explain(figure, inputs, result)
-  // A floor is only worth showing when it is what decided the result.
-  const visible = terms.filter((t) => (t.op === 'max' ? t.value === value : !(t.op === '+' && t.value === 0)))
+  const explanation = explain(figure, inputs, result)
+  const { value, leftOut } = explanation
+  const visible = shownTerms(explanation)
   const used = [...new Set(visible.flatMap((t) => t.inputs ?? []))]
   return (
     <>
-      <p className="sheet-means">{EXPLAINED_NAMES[figure].means}</p>
+      <p className="sheet-means">{explainedMeans(figure, inputs)}</p>
       <ol className="terms">
         {visible.map((t, i) => (
           <li key={i}>

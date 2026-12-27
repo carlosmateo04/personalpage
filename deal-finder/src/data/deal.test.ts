@@ -4,10 +4,12 @@ import {
   FIGURES,
   applyWhatIf,
   assessDeal,
-  changeSecondLoan,
+  changeFunding,
+  changeLender,
   figureOrigin,
   newDeal,
   openFacts,
+  ownAssumptions,
   setFigure,
   stepDone,
   toDraftInputs,
@@ -290,7 +292,7 @@ describe('changing where the down payment comes from', () => {
   test('starts the new loan unverified, unnamed and not yet allowed', () => {
     const before = { ...confirmed(), checks: { ...confirmed().checks } }
     before.checks.lender_approval = { status: 'clear', note: 'Letter of Dec 3', date: today }
-    const d = changeSecondLoan(before, 'private', today)
+    const d = changeFunding(before, { secondKind: 'private' }, today)
     expect(d.secondKind).toBe('private')
     expect(d.loans.second).toEqual({ lender: '', status: 'unverified', date: today })
     expect(d.lenderPermission).toBe('not_confirmed')
@@ -301,7 +303,74 @@ describe('changing where the down payment comes from', () => {
 
   test('picking the same one again changes nothing', () => {
     const before = confirmed()
-    expect(changeSecondLoan(before, 'gap', today)).toBe(before)
+    expect(changeFunding(before, { secondKind: 'gap' }, today)).toBe(before)
+  })
+
+  test('tapping another one and back brings everything back', () => {
+    const before = { ...confirmed(), lenderPermission: 'no' as const }
+    const away = changeFunding(before, { secondKind: 'seller' }, today, before)
+    expect(away.lenderPermission).toBe('not_confirmed')
+    expect(changeFunding(away, { secondKind: 'gap' }, today, before)).toEqual(before)
+  })
+
+  test('never wipes a refusal that was written down', () => {
+    const before = confirmed()
+    before.checks = { ...before.checks, lender_approval: { status: 'problem', note: 'Refused in writing', date: today } }
+    const d = changeFunding(before, { secondKind: 'seller' }, today)
+    expect(d.checks.lender_approval).toEqual(before.checks.lender_approval)
+  })
+
+  test('asks the lenders again when the second loan starts to cover the monthly payments', () => {
+    const before = confirmed()
+    before.checks = { ...before.checks, lender_approval: { status: 'clear', note: '', date: today } }
+    for (const d of [
+      changeFunding(before, { secondHoldsReserve: true }, today),
+      applyWhatIf(before, { secondHoldsReserve: true }, today),
+    ]) {
+      expect(d.checks.lender_approval.status).toBe('not_checked')
+      expect(d.checks.refinance_lender.status).toBe('not_checked')
+      expect(d.lenderPermission).toBe('yes')
+      expect(d.loans.second).toEqual(before.loans.second)
+    }
+  })
+})
+
+describe('a different lender', () => {
+  const approved = () => {
+    const d = confirmed()
+    return { ...d, checks: { ...d.checks, lender_approval: { status: 'clear' as const, note: '', date: today } } }
+  }
+
+  test('for the first loan has not said yes to anything', () => {
+    const d = changeLender(approved(), 'first', 'OtherCo', today)
+    expect(d.loans.first).toEqual({ lender: 'OtherCo', status: 'unverified', date: today })
+    expect(d.lenderPermission).toBe('not_confirmed')
+    expect(d.checks.lender_approval.status).toBe('not_checked')
+    expect(d.checks.refinance_lender.status).toBe('clear')
+  })
+
+  test('for the refinance must be asked about this house', () => {
+    const d = changeLender(approved(), 'refinance', 'NewBank', today)
+    expect(d.loans.refinance.status).toBe('unverified')
+    expect(d.checks.refinance_lender.status).toBe('not_checked')
+    expect(d.lenderPermission).toBe('yes')
+  })
+
+  test('is not assumed when I name a lender for the first time', () => {
+    const d = approved()
+    const unnamed = { ...d, loans: { ...d.loans, first: { ...d.loans.first, lender: '' } } }
+    const named = changeLender(unnamed, 'first', 'HardCo', today)
+    expect(named.loans.first).toEqual({ ...d.loans.first, lender: 'HardCo' })
+    expect(named.lenderPermission).toBe('yes')
+  })
+})
+
+describe('planning numbers I chose myself', () => {
+  test('are named next to the starting number they replaced', () => {
+    const d = typeFigure(confirmed(), 'vacancyPct', 0.05, today, confirmed().figures.vacancyPct)
+    expect(openFacts(d)).toEqual([])
+    expect(ownAssumptions(d, settings)).toEqual([{ figure: 'vacancyPct', value: 0.05, usual: 0.08 }])
+    expect(ownAssumptions(confirmed(), settings)).toEqual([])
   })
 })
 

@@ -151,7 +151,7 @@ export const INPUT_NAMES: Record<keyof PlanInputs, string> = {
   refiMaxLtv: 'Share of value the bank lends',
   refiRate: 'Refinance rate',
   refiYears: 'Years on the new loan',
-  refiCostPct: 'Refinance costs',
+  refiCostPct: 'Refinance costs, share of the loan',
   refiMinCoverage: 'Income needed per $1 of payment',
   minMonthlyProfit: 'My minimum monthly profit',
   sellCostPct: 'Costs to sell',
@@ -256,7 +256,7 @@ export const CHECK_STATUS_NAMES: Record<CheckStatus, string> = {
 export const CHECK_TEXT: Record<CheckId, { name: string; ask: string }> = {
   refinance_lender: {
     name: 'A refinance lender for this house',
-    ask: 'Has a lender told you in writing that it refinances houses at this address, at this loan size, and will pay off both loans? Several rental lenders do not lend in Baltimore City. Ask how long you must own it first, and what changes if the second loan paid for more than the purchase.',
+    ask: 'Has a lender told you in writing that it refinances houses at this address, at this loan size, and will pay off every loan on it? Several rental lenders do not lend in Baltimore City. Ask how long you must own it first, and what changes if a second loan paid for more than the purchase.',
   },
   ownership: {
     name: 'Owner, sales and taxes',
@@ -290,14 +290,14 @@ export const CHECK_TEXT: Record<CheckId, { name: string; ask: string }> = {
   },
   title_search: { name: 'Title search', ask: 'A title company must search for liens and unpaid bills.' },
   inspection: { name: 'Physical inspection', ask: 'Someone must inspect the roof, sewer line, wiring, structure and moisture.' },
-  lender_approval: { name: 'Written lender approval', ask: 'Both lenders must approve the plan in writing.' },
+  lender_approval: { name: 'Written lender approval', ask: 'Every lender must approve this plan in writing. If the price or a loan changes, ask again.' },
 }
 
 export const EXPLAINED_NAMES: Record<ExplainedKey, { name: string; means: string }> = {
   firstLoan: { name: 'Hard money loan', means: 'What the first lender puts in.' },
   secondLoan: { name: 'Second loan', means: 'Borrowed for the down payment, closing costs, points and its own fee.' },
-  payoff: { name: 'Payoff of both loans', means: 'What the refinance must pay the lenders.' },
-  carryMonthly: { name: 'Monthly cost while renovating', means: 'Interest on both loans, plus taxes, insurance and utilities.' },
+  payoff: { name: 'Loans to pay off', means: 'What the refinance must pay the lenders.' },
+  carryMonthly: { name: 'Monthly cost while renovating', means: 'Interest on what you borrowed, plus taxes, insurance and utilities.' },
   reserveNeeded: {
     name: 'Payments plus contingency',
     means: 'Every monthly payment until the refinance, plus money for surprises.',
@@ -310,9 +310,10 @@ export const EXPLAINED_NAMES: Record<ExplainedKey, { name: string; means: string
   cashFlowLimit: { name: LIMITS.cashFlow.name, means: LIMITS.cashFlow.why },
   newLoan: { name: 'New loan', means: 'The largest loan that stays inside all three limits.' },
   refinanceCash: { name: 'Cash from the refinance', means: 'The new loan after its own costs.' },
-  totalToPayBack: { name: 'Everything to pay back', means: 'Both loans, plus the cash you put in.' },
+  totalToPayBack: { name: 'Everything to pay back', means: 'What you borrowed, plus the cash you put in.' },
   leftOver: { name: 'Left over or short', means: 'Refinance cash minus everything to pay back.' },
   loanNeeded: { name: 'One loan you need', means: 'The single loan that would pay back everything, including its own costs.' },
+  loanNeededCosts: { name: 'Refinance costs', means: 'What that one loan would cost to take out.' },
   newPayment: { name: 'Payment on the new loan', means: 'Principal and interest each month.' },
   monthlyProfit: { name: 'Monthly profit after refinance', means: 'What is left each month after every cost and reserve.' },
   coverage: { name: 'Coverage', means: 'Income for every $1 of loan payment.' },
@@ -330,6 +331,12 @@ export const EXPLAINED_NAMES: Record<ExplainedKey, { name: string; means: string
   saleAfterCosts: { name: 'Sale price after selling costs', means: 'What the sale brings in before any loan is paid.' },
   saleAfterPayoff: { name: 'After paying off what you borrowed', means: 'What is left of the sale once the lenders are paid.' },
   saleProfit: { name: 'Ahead or behind if you sell', means: 'What is left once the lenders are paid and your own cash is back.' },
+}
+
+export function explainedMeans(key: ExplainedKey, i: PlanInputs): string {
+  return key === 'secondLoan' && i.secondHoldsReserve
+    ? 'Borrowed for the down payment, closing costs, points and its own fee, and for the monthly payments and contingency until the refinance.'
+    : EXPLAINED_NAMES[key].means
 }
 
 const TERMS: Record<string, string> = {
