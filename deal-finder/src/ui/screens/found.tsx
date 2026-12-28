@@ -93,6 +93,7 @@ export function FoundScreen({ id }: { id: string }) {
 function Answer({ pick, asked, onWork }: { pick: Pick; asked: boolean; onWork: (work: Work) => void }) {
   const { a, work, because, mostToPay, mostForRepairs, house } = pick
   const { line, beside } = pickLine(pick)
+  const atAsking = a.verdict === 'negotiate' && <small>at the asking price</small>
   return (
     <>
       <section className={`verdict-card verdict-card-${a.verdict}`}>
@@ -117,11 +118,11 @@ function Answer({ pick, asked, onWork }: { pick: Pick; asked: boolean; onWork: (
           {a.verdict !== 'pass' && (
             <>
               <li>
-                <span>My cash needed</span>
+                <span>My cash needed{atAsking}</span>
                 <b>{money(a.expected.myCash)}</b>
               </li>
               <li>
-                <span>Profit a month</span>
+                <span>Profit a month{atAsking}</span>
                 <b>{money(a.expected.monthlyProfit)}</b>
               </li>
             </>

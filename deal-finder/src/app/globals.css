@@ -258,7 +258,8 @@ label.btn:focus-within { outline: 3px solid var(--sky); outline-offset: 3px; }
 .today-head h2 { font-size: 24px; }
 .pick-head { display: flex; gap: 14px; }
 .pick-head h2 { font-size: 20px; overflow-wrap: anywhere; }
-.pick-head p { color: var(--muted); }
+.pick-head p { color: var(--muted); overflow-wrap: anywhere; }
+.pick-head > div { min-width: 0; }
 .pick-head .verdict { margin-top: 8px; }
 .pick-house { flex: none; width: 74px; align-self: center; }
 .pick-line { display: grid; gap: 2px; padding: 12px 14px; border-radius: 16px; }
@@ -541,7 +542,7 @@ input::placeholder { color: var(--muted); opacity: 0.9; }
   .origins li { flex-wrap: wrap; }
   .ceilings li { padding: 10px; }
   .ceilings b, .ceilings .figure { flex: 0 1 auto; }
-  .banner-more { display: none; }
+  .banner-more, .pick-house { display: none; }
   .verdict-big { padding: 10px 14px; font-size: 20px; }
   .banner { padding: 8px 12px; }
   .decision > svg { max-width: 100%; }

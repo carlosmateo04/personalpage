@@ -106,6 +106,7 @@ function PickCard({ pick }: { pick: Pick }) {
           <strong>{line}</strong>
           <span>{beside}</span>
         </div>
+        {a.verdict === 'negotiate' && <p className="fine">At the asking price:</p>}
         {works ? (
           <dl>
             <div>
