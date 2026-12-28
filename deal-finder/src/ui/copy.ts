@@ -13,9 +13,12 @@ import {
   type SecondLoanKind,
   type Verdict,
 } from '@/engine'
-import { money, percent } from '@/format'
+import { money, moneyUnder, percent } from '@/format'
 import type { Area, Confidence, FactId, FigureKey, SourceId, StepId, TermStatus } from '@/data/deal'
 import type { CheckId, CheckStatus } from '@/data/checks'
+import type { LeftOut, Pick, WorkClue } from '@/data/recommend'
+import type { TurnedDown, Work } from '@/data/settings'
+import type { SourceId as FinderSource } from '@/finder/hunt'
 
 export const APP_NAME = 'Stoop'
 
@@ -412,4 +415,69 @@ const TERMS: Record<string, string> = {
 
 export function termName(label: string): string {
   return TERMS[label] ?? EXPLAINED_NAMES[label as ExplainedKey]?.name ?? INPUT_NAMES[label as keyof PlanInputs] ?? label
+}
+
+// --- Finding houses ---------------------------------------------------------------------------------
+
+export const WORK_NAMES: Record<Work, { name: string; most: string; what: string }> = {
+  light: { name: 'Light', most: 'Light work only', what: 'Paint, floors and fixtures' },
+  medium: { name: 'Medium', most: 'Up to medium work', what: 'New kitchen and baths, some wiring or pipes' },
+  full: { name: 'Full', most: 'Anything', what: 'Down to the studs, with everything new' },
+}
+
+/** Why the app expects this much work in a house nobody has seen yet. */
+export const WORK_CLUES: Record<WorkClue, string> = {
+  vacant_notice: 'The City has an open vacant building notice on it, so expect a full renovation.',
+  city_owned: 'The City sells it vacant, so expect a full renovation.',
+  far_below: 'It costs far less than renovated houses nearby, so expect a full renovation.',
+  below: 'It costs less than renovated houses nearby, so expect medium work.',
+  close_to: 'It costs almost as much as renovated houses nearby, so light work may do.',
+  no_clue: 'Nothing says how much work it needs.',
+}
+
+export const LEFT_OUT: Record<LeftOut, string> = {
+  area: 'not in your area',
+  price: 'above your highest price',
+  work: 'need more work than you want',
+  beds: 'have too few bedrooms',
+  no_price: 'have no price',
+  no_size: 'have no recorded size',
+  no_value: 'have too few renovated sales nearby to value them',
+  no_rent: 'are in a ZIP code without a known rent',
+  hidden: 'you turned down',
+  saved: 'you already saved',
+}
+
+export const TURN_DOWN: Record<TurnedDown, string> = {
+  area: "I don't like the area",
+  condition: 'It needs too much work',
+  price: 'It costs too much',
+  other: 'Something else',
+}
+
+export const FINDER_SOURCES: Record<FinderSource, { name: string; what: string }> = {
+  rentcast: { name: 'Regular listings', what: 'Houses for sale by agents and owners, from RentCast' },
+  city: { name: "The City's own houses", what: 'Vacant houses Baltimore City sells, from its open list' },
+  sales: { name: 'Sold houses', what: 'Sales recorded by the State of Maryland' },
+  records: { name: 'Property records', what: 'Size, age and assessment, from the State of Maryland' },
+  vacant: { name: 'Vacant building notices', what: 'Open notices from Baltimore City' },
+  rehabs: { name: 'Renovation permits', what: 'Permits for vacant buildings from Baltimore City' },
+  rents: { name: 'Rents', what: 'HUD fair market rents by ZIP code' },
+}
+
+/** The one thing to know about a found house, and the fact beside it. */
+export function pickLine({ a, mostToPay, mostForRepairs, work, house }: Pick): { line: string; beside: string } {
+  const { price, renovation } = a.inputs
+  const asks = house.priceKind === 'city_set' ? `The City asks ${money(price)}.` : `The asking price is ${money(price)}.`
+  if (a.failures.length === 0)
+    return { line: `Works at ${money(price)}`, beside: mostToPay && mostToPay > price ? `Up to ${moneyUnder(mostToPay)} would still work.` : asks }
+  if (a.verdict === 'negotiate' && mostToPay) return { line: `Offer ${moneyUnder(mostToPay)} or less`, beside: asks }
+  const lower = mostToPay === null || house.priceKind === 'city_set' ? Infinity : price - mostToPay
+  const cheaper = mostForRepairs === null ? Infinity : renovation - mostForRepairs
+  if (lower === Infinity && cheaper === Infinity) return { line: 'No price makes this work', beside: passLine(a) }
+  if (lower < cheaper) return { line: `Would work at ${moneyUnder(mostToPay!)} or less`, beside: asks }
+  return {
+    line: `Would work if the repairs cost ${moneyUnder(mostForRepairs!)} or less`,
+    beside: `Expect about ${money(renovation)} for ${WORK_NAMES[work].name.toLowerCase()} work.`,
+  }
 }

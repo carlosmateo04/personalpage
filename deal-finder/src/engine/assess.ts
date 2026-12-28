@@ -120,8 +120,8 @@ function numbersWork(inputs: PlanInputs, limits: Limits): boolean {
   return findFailures(expected, stressTest(inputs, expected), limits).length === 0
 }
 
-/** Largest whole-dollar price up to `ceiling` that passes. Every test gets easier as the price falls. */
-function highestPrice(passes: (price: number) => boolean, ceiling: number): number | null {
+/** Largest whole-dollar amount up to `ceiling` that passes. Every test gets easier as a price or cost falls. */
+function highestPrice(passes: (amount: number) => boolean, ceiling: number): number | null {
   if (!passes(1)) return null
   let works = 1
   let fails = Math.floor(ceiling) + 1
@@ -131,6 +131,23 @@ function highestPrice(passes: (price: number) => boolean, ceiling: number): numb
     else fails = middle
   }
   return works
+}
+
+/** The highest price at which every test passes, however low that is. `null` when no price is low enough. */
+export function highestPassingPrice(inputs: PlanInputs, limits: Limits): number | null {
+  return findBest(inputs, arrangementsToTry(inputs), limits, 0)?.price ?? null
+}
+
+/**
+ * The most the renovation can cost with every test still passing at this price, funded in the best of the
+ * ways this plan can be. `null` when the price is too high even for a house that needs no work.
+ */
+export function highestRenovation(inputs: PlanInputs, limits: Limits): number | null {
+  const most = arrangementsToTry(inputs).map((plan) =>
+    highestPrice((renovation) => numbersWork({ ...inputs, ...plan, renovation }, limits), inputs.arv * 2),
+  )
+  const found = most.filter((m) => m !== null)
+  return found.length > 0 ? Math.max(...found) : null
 }
 
 type Arrangement = Pick<PlanInputs, 'secondKind' | 'secondHoldsReserve'>

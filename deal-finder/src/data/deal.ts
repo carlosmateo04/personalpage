@@ -140,6 +140,8 @@ export interface Decision {
 
 export interface Deal {
   id: string
+  /** The house the app found this one from, or empty when I added it myself. */
+  foundId: string
   address: string
   area: Area
   link: string
@@ -172,6 +174,7 @@ export function newDeal(
   const unverified: LoanTerms = { lender: '', status: 'unverified', date: today }
   return {
     id: basics.id,
+    foundId: '',
     address: basics.address,
     area: basics.area,
     link: basics.link ?? '',

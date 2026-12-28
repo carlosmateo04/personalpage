@@ -9,6 +9,7 @@ const disk = vi.hoisted(() => ({
   photos: new Map<string, any>(),
   settings: null as any,
   draft: null as any,
+  hunt: null as any,
   refuse: new Set<string>(),
   /** No room for photos, though small records still fit. A save is all or nothing. */
   full: false,
@@ -39,6 +40,8 @@ vi.mock('./storage', () => {
       }
     },
     save: guarded('save', put),
+    saveHunt: guarded('saveHunt', (hunt) => (disk.hunt = hunt)),
+    loadHunt: async () => disk.hunt,
     replaceAll: guarded('replaceAll', (saved) => {
       disk.deals.clear()
       disk.photos.clear()
@@ -247,5 +250,50 @@ describe('the same app open twice', () => {
     await settled()
     await store.refresh()
     expect(store.getState().deals[0]!.address).toBe('Only on screen')
+  })
+})
+
+describe('the houses the finder found', () => {
+  const hunt = { format: 'stoop-houses', version: 1, madeAt: '2026-12-28T11:00:00.000Z', sources: [], houses: [] }
+  const answer = (body: unknown, ok = true) => vi.stubGlobal('fetch', async () => ({ ok, json: async () => body }))
+  beforeEach(() => {
+    disk.hunt = null
+    return () => vi.unstubAllGlobals()
+  })
+
+  test('are read and kept for when there is no connection', async () => {
+    const store = await open()
+    answer(hunt)
+    await store.findHouses()
+    expect(store.getState()).toMatchObject({ hunting: 'ready', hunt })
+    expect(disk.hunt).toEqual(hunt)
+  })
+
+  test('without a connection the last ones show, marked as such', async () => {
+    disk.hunt = hunt
+    const store = await open()
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('offline')
+    })
+    await store.findHouses()
+    expect(store.getState()).toMatchObject({ hunting: 'failed', hunt })
+  })
+
+  test('a page that is not the file of houses is a failure, not an empty list', async () => {
+    const store = await open()
+    for (const [body, ok] of [[{ hello: 1 }, true], [hunt, false]] as const) {
+      answer(body, ok)
+      await store.findHouses()
+      expect(store.getState()).toMatchObject({ hunting: 'failed', hunt: null })
+    }
+  })
+
+  test('a file that cannot be kept is still shown', async () => {
+    disk.refuse.add('saveHunt')
+    const store = await open()
+    answer(hunt)
+    await store.findHouses()
+    expect(store.getState()).toMatchObject({ hunting: 'ready', saving: 'ok' })
+    disk.refuse.delete('saveHunt')
   })
 })

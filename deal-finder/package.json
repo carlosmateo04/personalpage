@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "preview": "node scripts/preview.mjs"
+    "preview": "node scripts/preview.mjs",
+    "hunt": "NODE_USE_ENV_PROXY=1 node --no-warnings scripts/hunt.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fredoka": "^6.0.0",

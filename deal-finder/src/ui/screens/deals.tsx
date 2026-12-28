@@ -9,7 +9,7 @@ import type { Draft } from '@/data/storage'
 import { NEW_HOUSE, addDeal, addPhotos, clearDraft, newId, updateDraft, useApp } from '@/data/store'
 import { money, todayIso, webLink } from '@/format'
 import { Icon, Marble, Rowhouse } from '../art'
-import { APP_NAME, AREA_NAMES, STEP_NAMES, paysOffName } from '../copy'
+import { AREA_NAMES, STEP_NAMES, paysOffName } from '../copy'
 import { Button, Chips, IconButton, NumberField, VerdictBadge } from '../parts'
 import { shrinkPhoto } from '../photos'
 import { go, leaveTo, toHash } from '../router'
@@ -29,24 +29,22 @@ export function DealsScreen() {
     return (
       <main className="screen empty">
         <Marble size={190} />
-        <h1>Which house are you looking at?</h1>
-        <p>
-          Enter what you know. {APP_NAME} tells you whether one loan can pay back everything you borrow, and whether the rent can
-          carry it.
-        </p>
-        <Button icon="plus" onClick={() => go({ screen: 'add' })}>
-          Add a house
+        <h1>No saved houses yet</h1>
+        <p>Save a house from Today to plan it step by step. You can also add one you found yourself.</p>
+        <Button onClick={() => go({ screen: 'today' })}>See today's houses</Button>
+        <Button kind="plain" icon="plus" onClick={() => go({ screen: 'add' })}>
+          Add a house myself
         </Button>
-        <Button kind="plain" onClick={() => demos.forEach((p) => addDeal(demoDeal(p, todayIso())))}>
+        <button type="button" className="quiet" onClick={() => demos.forEach((p) => addDeal(demoDeal(p, todayIso())))}>
           Look at two demo houses
-        </Button>
+        </button>
       </main>
     )
 
   return (
     <main className="screen">
       <header className="home-head">
-        <h1>Your houses</h1>
+        <h1>Saved houses</h1>
         <Marble size={76} mood={ranked.some((r) => r.a.status === 'complete' && r.a.verdict === 'go') ? 'cheer' : 'happy'} />
       </header>
       <ul className="deals">
@@ -56,8 +54,8 @@ export function DealsScreen() {
           </li>
         ))}
       </ul>
-      <Button icon="plus" onClick={() => go({ screen: 'add' })}>
-        Add a house
+      <Button kind="plain" icon="plus" onClick={() => go({ screen: 'add' })}>
+        Add a house myself
       </Button>
     </main>
   )

@@ -1,7 +1,7 @@
 import { webLink } from '@/format'
 import { CHECKS } from './checks'
 import { AREAS, FIGURES, SOURCES, STEPS, newDeal, type Deal, type FigureKey } from './deal'
-import { defaultSettings, type Settings } from './settings'
+import { TURNED_DOWN, WORK, defaultSettings, type Settings } from './settings'
 
 export interface Photo {
   id: string
@@ -96,8 +96,26 @@ export function readSettings(v: unknown): Settings {
   const defaults: Settings['defaults'] = {}
   for (const [key, value] of Object.entries(record(s.defaults)))
     defaults[oneOf<FigureKey>(key, FIGURES)] = amount(value)
+  const { wishes, hidden } = defaultSettings()
+  // An older version did not ask what to look for, so its questions come up again with my limits filled in.
+  const asked = 'wishes' in s
+  if (asked) {
+    const w = record(s.wishes)
+    const costs = record(w.workCosts)
+    wishes.areas = list(w.areas).map((a) => oneOf(a, AREAS))
+    wishes.mostWork = oneOf(w.mostWork, WORK)
+    wishes.topPrice = amount(w.topPrice)
+    wishes.minBeds = amount(w.minBeds)
+    for (const work of WORK) wishes.workCosts[work] = amount(costs[work])
+  }
+  for (const [house, raw] of Object.entries('hidden' in s ? record(s.hidden) : {})) {
+    const h = record(raw)
+    hidden[id(house)] = { reason: oneOf(h.reason, TURNED_DOWN), price: h.price === null ? null : amount(h.price), date: date(h.date) }
+  }
   return {
-    setupDone: flag(s.setupDone),
+    wishes,
+    hidden,
+    setupDone: flag(s.setupDone) && asked,
     theme: oneOf(s.theme, ['system', 'light', 'dark']),
     limits: {
       monthlyFromMe: amount(limits.monthlyFromMe),
@@ -166,6 +184,7 @@ export function readDeal(v: unknown): Deal {
   const decision = d.decision === null ? null : record(d.decision)
   return {
     ...empty,
+    foundId: d.foundId ? id(d.foundId) : '',
     isDemo: flag(d.isDemo),
     photoIds: list(d.photoIds).map(id),
     askingPrice,

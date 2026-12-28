@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
-import { continueWithoutSaving, start, useApp } from '@/data/store'
+import { continueWithoutSaving, findHouses, getState, start, useApp } from '@/data/store'
 import { Icon, Marble } from './art'
 import { APP_NAME } from './copy'
 import { Button } from './parts'
@@ -10,16 +10,29 @@ import { ChecksScreen } from './screens/checks'
 import { DealScreen } from './screens/deal'
 import { AddDealScreen, DealsScreen } from './screens/deals'
 import { DecisionScreen } from './screens/decision'
-import { MeScreen, SetupScreen } from './screens/me'
+import { FoundScreen } from './screens/found'
+import { MeScreen } from './screens/me'
 import { OneLoanScreen } from './screens/one-loan'
 import { StepScreen } from './screens/steps'
+import { TodayScreen } from './screens/today'
+import { WishesScreen } from './screens/wishes'
+
+/** The search runs once a morning, so a page opened hours ago may show yesterday's houses. */
+const looksOld = () => {
+  const { hunt } = getState()
+  return !hunt || Date.now() - Date.parse(hunt.madeAt) > 12 * 3_600_000
+}
 
 export function App() {
-  const { phase, settings, deals, saving, unreadable } = useApp()
+  const { phase, settings, deals, saving, unreadable, hunt } = useApp()
   const route = useRoute()
 
   useEffect(() => {
-    void start()
+    void start().then(findHouses)
+    // Back in the morning to a page that was left open: look again.
+    const again = () => document.visibilityState === 'visible' && looksOld() && void findHouses()
+    document.addEventListener('visibilitychange', again)
+    return () => document.removeEventListener('visibilitychange', again)
   }, [])
   useEffect(() => {
     if (phase !== 'ready') return
@@ -29,7 +42,7 @@ export function App() {
 
   // A new screen starts at the top, one I return to where I left it, and screen readers at its heading.
   const photos = route.screen === 'deal' && route.part === 'photos'
-  const place = [toHash(route), phase, settings.setupDone, deals.length === 0].join()
+  const place = [toHash(route), phase, settings.setupDone, deals.length === 0, hunt === null].join()
   const shown = useRef(place)
   useEffect(() => {
     if (shown.current === place) return
@@ -64,7 +77,7 @@ export function App() {
       </main>
     )
 
-  const tabs = settings.setupDone && (route.screen === 'deals' || route.screen === 'me')
+  const tabs = settings.setupDone && ['today', 'deals', 'me'].includes(route.screen)
   return (
     <div className={`app ${tabs ? 'has-tabs' : ''}`}>
       {saving === 'failing' && (
@@ -84,11 +97,14 @@ export function App() {
           shown. Nothing was deleted.
         </p>
       )}
-      {settings.setupDone ? <Screen /> : <SetupScreen />}
+      {settings.setupDone ? <Screen /> : <WishesScreen />}
       {tabs && (
         <nav className="tabs" aria-label="Main">
+          <a href={toHash({ screen: 'today' })} aria-current={route.screen === 'today' ? 'page' : undefined}>
+            <Icon name="search" size={26} /> Today
+          </a>
           <a href={toHash({ screen: 'deals' })} aria-current={route.screen === 'deals' ? 'page' : undefined}>
-            <Icon name="house" size={26} /> Houses
+            <Icon name="house" size={26} /> Saved
           </a>
           <a href={toHash({ screen: 'me' })} aria-current={route.screen === 'me' ? 'page' : undefined}>
             <Icon name="person" size={26} /> Me
@@ -102,6 +118,9 @@ export function App() {
 function Screen() {
   const { deals, settings } = useApp()
   const route = useRoute()
+  if (route.screen === 'today') return <TodayScreen />
+  if (route.screen === 'wishes') return <WishesScreen />
+  if (route.screen === 'found') return <FoundScreen key={route.id} id={route.id} />
   if (route.screen === 'deals') return <DealsScreen />
   if (route.screen === 'add') return <AddDealScreen />
   if (route.screen === 'me') return <MeScreen />

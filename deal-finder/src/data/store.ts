@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react'
+import { readHunt, type FoundHouse, type Hunt } from '@/finder/hunt'
 import type { Photo, Saved } from './backup'
 import type { Deal } from './deal'
-import { defaultSettings, type Settings } from './settings'
+import { defaultSettings, type Settings, type TurnedDown } from './settings'
 import * as storage from './storage'
 import type { Draft } from './storage'
 
@@ -15,6 +16,9 @@ export interface AppState {
   /** `failing`: something on screen is not saved yet. `off`: I chose to go on without saving. */
   saving: 'ok' | 'failing' | 'off'
   unreadable: number
+  /** What the finder found. `failed` with houses means they are from the last time that worked. */
+  hunt: Hunt | null
+  hunting: 'looking' | 'ready' | 'failed'
 }
 
 const initial: AppState = {
@@ -25,6 +29,8 @@ const initial: AppState = {
   draft: null,
   saving: 'ok',
   unreadable: 0,
+  hunt: null,
+  hunting: 'looking',
 }
 
 let state = initial
@@ -177,6 +183,29 @@ export async function start() {
 /** For a browser that keeps nothing. Never writes, so data that could not be opened stays as it was. */
 export function continueWithoutSaving() {
   set({ phase: 'ready', saving: 'off' })
+}
+
+// --- Found houses ---------------------------------------------------------------------------------
+
+const HOUSES = 'houses.json'
+
+/** Reads what the finder found this morning. */
+export async function findHouses() {
+  set({ hunting: 'looking' })
+  try {
+    const response = await fetch(HOUSES, { cache: 'no-cache' })
+    if (!response.ok) throw new Error(`${HOUSES} answered ${response.status}`)
+    const hunt = readHunt(await response.json())
+    set({ hunt, hunting: 'ready' })
+    if (state.saving !== 'off') await storage.saveHunt(hunt).catch(() => {})
+  } catch {
+    const last = state.hunt ?? (await storage.loadHunt().catch(() => null)) ?? null
+    set({ hunt: last, hunting: 'failed' })
+  }
+}
+
+export function turnDown(house: FoundHouse, reason: TurnedDown, date: string) {
+  updateSettings((s) => ({ ...s, hidden: { ...s.hidden, [house.id]: { reason, price: house.price, date } } }))
 }
 
 export function newId(): string {

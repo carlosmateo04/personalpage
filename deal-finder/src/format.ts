@@ -6,6 +6,12 @@ export function money(n: number): string {
   return whole < 0 ? `−$${dollars.format(-whole)}` : `$${dollars.format(Math.abs(whole))}`
 }
 
+/** A limit in round numbers. It rounds down, so that keeping to it is always safe. */
+export function moneyUnder(n: number): string {
+  const step = n >= 10_000 ? 500 : 100
+  return money(Math.floor(n / step) * step)
+}
+
 export function percent(fraction: number): string {
   return `${upToThree.format(fraction * 100)}%`
 }
@@ -18,6 +24,14 @@ export function day(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number)
   if (!y || !m || !d) return isoDate
   return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+/** "today at 6:12 AM" for a moment earlier today, otherwise the day. */
+export function when(isoMoment: string, now = new Date()): string {
+  const at = new Date(isoMoment)
+  if (Number.isNaN(at.getTime())) return isoMoment
+  if (todayIso(at) !== todayIso(now)) return day(todayIso(at))
+  return `today at ${at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
 }
 
 export function todayIso(now = new Date()): string {

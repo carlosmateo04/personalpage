@@ -1,11 +1,32 @@
 import type { Limits } from '@/engine'
-import type { FigureKey } from './deal'
+import type { Area, FigureKey } from './deal'
 
 export type Theme = 'system' | 'light' | 'dark'
+
+/** How much a house needs: a refresh, new kitchen and baths, or everything down to the studs. */
+export const WORK = ['light', 'medium', 'full'] as const
+export type Work = (typeof WORK)[number]
+
+/** What the app looks for by itself. */
+export interface Wishes {
+  areas: Area[]
+  /** The most work I would take on. */
+  mostWork: Work
+  topPrice: number
+  minBeds: number
+  /** What each kind of work costs me per square foot. */
+  workCosts: Record<Work, number>
+}
+
+export const TURNED_DOWN = ['area', 'condition', 'price', 'other'] as const
+export type TurnedDown = (typeof TURNED_DOWN)[number]
 
 export interface Settings {
   setupDone: boolean
   theme: Theme
+  wishes: Wishes
+  /** Found houses I turned down, by their id, with the price they had then. */
+  hidden: Record<string, { reason: TurnedDown; price: number | null; date: string }>
   limits: Limits
   minMonthlyProfit: number
   /** Starting values for new houses. Always shown as planning defaults until replaced by a real quote or bill. */
@@ -16,6 +37,15 @@ export function defaultSettings(): Settings {
   return {
     setupDone: false,
     theme: 'system',
+    wishes: {
+      areas: ['baltimore_city', 'baltimore_county'],
+      mostWork: 'full',
+      topPrice: 150_000,
+      minBeds: 2,
+      // Published guides of August and November 2026, and the City's own figure for its vacant houses.
+      workCosts: { light: 30, medium: 60, full: 125 },
+    },
+    hidden: {},
     limits: { monthlyFromMe: 0, totalFromMe: 0, stressReserve: 0, lowestOfferPct: 0.25 },
     minMonthlyProfit: 150,
     defaults: {

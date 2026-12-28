@@ -8,7 +8,8 @@ export interface Question {
   id: string
   title: string
   hint?: ReactNode
-  body: ReactNode
+  /** A question answered with one tap gets `next`, calls it after saving the answer and needs no button below. */
+  body: ReactNode | ((next: () => void) => ReactNode)
   /** False while the answer is still missing. */
   ready: boolean
   /** When set, the question can be left for later with this button. */
@@ -94,9 +95,9 @@ export function Flow({
           {q.title}
         </h1>
         {q.hint && <p className="hint">{q.hint}</p>}
-        {q.body}
+        {typeof q.body === 'function' ? q.body(forward) : q.body}
       </main>
-      <footer className="flow-foot">
+      {typeof q.body !== 'function' && <footer className="flow-foot">
         <Button onClick={forward} disabled={!q.ready}>
           {last ? doneLabel : 'Continue'}
         </Button>
@@ -105,7 +106,7 @@ export function Flow({
             {q.skip}
           </button>
         )}
-      </footer>
+      </footer>}
     </form>
   )
 }

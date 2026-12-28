@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { workedExample } from './fixtures'
-import { assess, type AssessRequest, type CompleteAssessment, type Limits } from './assess'
+import { assess, highestPassingPrice, highestRenovation, type AssessRequest, type CompleteAssessment, type Limits } from './assess'
 import type { DraftInputs, PlanInputs } from './types'
 
 const roomy: Limits = { monthlyFromMe: 3_000, totalFromMe: 40_000, stressReserve: 40_000, lowestOfferPct: 0.25 }
@@ -304,5 +304,35 @@ describe('price search', () => {
       }
     }
     expect(passing).toBeGreaterThan(30)
+  })
+})
+
+describe('the most the repairs can cost', () => {
+  const limits = { monthlyFromMe: 1_000, totalFromMe: 100_000, stressReserve: 100_000, lowestOfferPct: 0.25 }
+  test('is the highest cost at which every test still passes at this price', () => {
+    const inputs = workedExample(80_000)
+    const most = highestRenovation(inputs, limits)!
+    // At this price, as planned or with the second loan holding the payments.
+    const works = (renovation: number) => {
+      const a = run({ ...inputs, renovation }, { limits })
+      return a.failures.length === 0 || a.best?.price! >= inputs.price
+    }
+    expect(works(most)).toBe(true)
+    expect(works(most + 1)).toBe(false)
+  })
+  test('is unknown when the price is too high even for a house that needs nothing', () => {
+    expect(highestRenovation(workedExample(400_000), limits)).toBeNull()
+  })
+})
+
+describe('the most to pay', () => {
+  test('is the highest price that passes every test, whether or not the price asked is lower', () => {
+    const most = highestPassingPrice(workedExample(80_000), roomy)!
+    expect(run(workedExample(most)).best?.price ?? most).toBe(most)
+    expect(highestPassingPrice(workedExample(200_000), roomy)).toBe(most)
+    expect(run(workedExample(most + 1)).best?.price).toBe(most)
+  })
+  test('is unknown when no price works', () => {
+    expect(highestPassingPrice(workedExample(80_000, { rent: 700 }), roomy)).toBeNull()
   })
 })

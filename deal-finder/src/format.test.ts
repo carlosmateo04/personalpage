@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { day, money, parseNumber, percent, toFraction, webLink } from './format'
+import { day, money, moneyUnder, parseNumber, percent, toFraction, webLink, when } from './format'
 
 describe('printing', () => {
   test('money is whole dollars, with a real minus sign', () => {
@@ -14,6 +14,19 @@ describe('printing', () => {
   })
   test('dates are read as local days, not shifted by time zone', () => {
     expect(day('2026-12-01')).toBe('Dec 1, 2026')
+  })
+})
+
+describe('printing for a found house', () => {
+  test('a limit rounds down, so keeping to it is always safe', () => {
+    expect(moneyUnder(31_499)).toBe('$31,000')
+    expect(moneyUnder(31_500)).toBe('$31,500')
+    expect(moneyUnder(3_099)).toBe('$3,000')
+  })
+  test('a moment today shows its time, any other its day', () => {
+    const now = new Date(2026, 11, 28, 9, 0)
+    expect(when(new Date(2026, 11, 28, 6, 12).toISOString(), now)).toBe('today at 6:12 AM')
+    expect(when(new Date(2026, 11, 27, 6, 12).toISOString(), now)).toBe('Dec 27, 2026')
   })
 })
 

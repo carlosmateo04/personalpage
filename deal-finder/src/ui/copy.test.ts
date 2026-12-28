@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest'
 import { assess, type Limits } from '@/engine'
 import { workedExample } from '@/engine/fixtures'
-import { checksLine, explainedMeans, failureText, limitWhy, passLine } from './copy'
+import { highestPassingPrice, highestRenovation } from '@/engine'
+import type { Pick } from '@/data/recommend'
+import { checksLine, explainedMeans, failureText, limitWhy, passLine, pickLine } from './copy'
 
 const limits: Limits = { monthlyFromMe: 0, totalFromMe: 0, stressReserve: 0, lowestOfferPct: 0.25 }
 function run(price: number, over: Parameters<typeof workedExample>[1]) {
@@ -45,4 +47,29 @@ test('clear checks never promise an offer on a house whose numbers fail', () => 
   expect(checksLine(0, 2, bad)).toEqual({ title: 'Clear so far', line: 'But the numbers say Pass, so this is not ready for an offer.' })
   expect(checksLine(0, 0, bad)).toEqual({ title: 'Every check is clear', line: 'But the numbers say Pass, so this is not ready for an offer.' })
   expect(checksLine(3, 2, good).title).toBe('3 still open')
+})
+
+describe('the one line about a found house', () => {
+  const found = (price: number, over: Parameters<typeof workedExample>[1] = {}, house: object = {}) => {
+    const a = run(price, over)
+    return pickLine({
+      a, work: 'medium', house: { priceKind: 'asking', ...house }, mostToPay: highestPassingPrice(a.inputs, limits), mostForRepairs: highestRenovation(a.inputs, limits),
+    } as Pick)
+  }
+  test('says at which price it works, and never above it', () => {
+    const { line } = found(150_000)
+    const amount = Number(line.match(/\$([\d,]+)/)![1]!.replaceAll(',', ''))
+    expect(line).toMatch(/or less$/)
+    expect(run(amount, {}).fix?.price ?? amount).toBeGreaterThanOrEqual(amount)
+  })
+
+  test('names the repairs when the price cannot fall far enough or is fixed', () => {
+    const { line, beside } = found(3_000, { renovation: 200_000 }, { priceKind: 'city_set' })
+    expect(line).toMatch(/^Would work if the repairs cost \$[\d,]+ or less$/)
+    expect(beside).toBe('Expect about $200,000 for medium work.')
+  })
+
+  test('says so when nothing makes it work', () => {
+    expect(found(44_059, { rent: 400 }).line).toBe('No price makes this work')
+  })
 })

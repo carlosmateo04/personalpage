@@ -1,4 +1,5 @@
 import { forgetLostPhotos, readDeal, readPhoto, readSettings, type Photo, type Saved } from './backup'
+import type { Hunt } from '@/finder/hunt'
 import type { Area, Deal } from './deal'
 import { defaultSettings, type Settings } from './settings'
 
@@ -105,6 +106,10 @@ export async function loadAll(): Promise<Loaded> {
     unreadable,
   }
 }
+
+/** The last list of houses that arrived. It can be fetched again, so losing it loses nothing of mine. */
+export const loadHunt = () => read<Hunt | undefined>('settings', (s) => s.get('houses'))
+export const saveHunt = (hunt: Hunt) => write((tx) => tx.objectStore('settings').put(hunt, 'houses'), ['settings'])
 
 /** What one save writes. A key that is absent stays as it is on this device. */
 export interface Changes {

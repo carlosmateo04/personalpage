@@ -6,6 +6,11 @@ import { STEPS, type StepId } from '@/data/deal'
  * so it opens without a connection once it is installed.
  */
 export type Route =
+  | { screen: 'today' }
+  /** The questions about what to look for. */
+  | { screen: 'wishes' }
+  /** A house the app found, before I save it. */
+  | { screen: 'found'; id: string }
   | { screen: 'deals' }
   | { screen: 'add' }
   | { screen: 'me' }
@@ -17,6 +22,8 @@ export function toHash(r: Route): string {
   switch (r.screen) {
     case 'deal':
       return `#deal-${r.id}${r.part ? `-${r.part}` : ''}`
+    case 'found':
+      return `#found-${r.id}`
     case 'step':
       return `#deal-${r.id}-${r.step}${r.question ? `-${r.question}` : ''}`
     case 'one-loan':
@@ -28,14 +35,15 @@ export function toHash(r: Route): string {
 
 export function fromHash(hash: string): Route {
   const [screen, id, step, question] = screenOf(hash).replace(/^#/, '').split('-')
-  if (screen === 'add' || screen === 'me') return { screen }
+  if (screen === 'add' || screen === 'me' || screen === 'deals' || screen === 'wishes') return { screen }
+  if (screen === 'found' && id) return { screen, id }
   if (screen === 'deal' && id) {
     if (step === 'oneloan') return { screen: 'one-loan', id }
     if (step === 'photos') return { screen: 'deal', id, part: 'photos' }
     if (STEPS.includes(step as StepId)) return { screen: 'step', id, step: step as StepId, ...(question ? { question } : {}) }
     return { screen: 'deal', id }
   }
-  return { screen: 'deals' }
+  return { screen: 'today' }
 }
 
 const subscribe = (listener: () => void) => {
@@ -179,7 +187,7 @@ export function returnToQuestion(at: number) {
  * Leaves a finished screen for `r`, or for the screen it was opened from. Back will skip all its
  * questions, and never shows the same screen twice.
  */
-export function leaveTo(r: Route | null, otherwise: Route = { screen: 'deals' }) {
+export function leaveTo(r: Route | null, otherwise: Route = { screen: 'today' }) {
   const { passed, behind } = wayOut(trail)
   const target = toHash(r ?? (behind === undefined ? otherwise : fromHash(behind)))
   const steps = behind !== undefined && sameScreen(behind, target) ? passed + 1 : passed

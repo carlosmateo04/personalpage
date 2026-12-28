@@ -51,6 +51,11 @@ export function DealScreen({ deal, settings }: { deal: Deal; settings: Settings 
           </p>
         </section>
       )}
+      {deal.foundId && (
+        <a className="btn btn-plain" href={toHash({ screen: 'found', id: deal.foundId })}>
+          What I found about this house
+        </a>
+      )}
       <Street deal={deal} settings={settings} a={a} />
       <Photos deal={deal} />
       <Manage deal={deal} />

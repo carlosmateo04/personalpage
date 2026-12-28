@@ -7,3 +7,5 @@ next-env.d.ts
 .env*
 # Never commit real deals, backups or price books: this repository is public.
 *.backup.json
+# What the finder found. Listing data must not be shared here.
+public/houses.json

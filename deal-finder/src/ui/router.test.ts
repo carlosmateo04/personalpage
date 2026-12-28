@@ -2,6 +2,9 @@ import { describe, expect, test } from 'vitest'
 import { follow, wayOut, type Move, type Trail, fromHash, questionIn, toHash, withQuestion, type Route } from './router'
 
 test.each<Route>([
+  { screen: 'today' },
+  { screen: 'wishes' },
+  { screen: 'found', id: '212309elmst' },
   { screen: 'deals' },
   { screen: 'add' },
   { screen: 'me' },
@@ -12,9 +15,9 @@ test.each<Route>([
   expect(fromHash(toHash(route))).toEqual(route)
 })
 
-test('an unknown address opens the list of houses', () => {
-  expect(fromHash('#something-else')).toEqual({ screen: 'deals' })
-  expect(fromHash('')).toEqual({ screen: 'deals' })
+test('an unknown address opens Today', () => {
+  expect(fromHash('#something-else')).toEqual({ screen: 'today' })
+  expect(fromHash('')).toEqual({ screen: 'today' })
 })
 
 test.each<Route>([
@@ -39,7 +42,7 @@ describe('the question inside a screen', () => {
 
   test('does not change which screen is shown', () => {
     expect(fromHash('#add/2')).toEqual({ screen: 'add' })
-    expect(fromHash('#/3')).toEqual({ screen: 'deals' })
+    expect(fromHash('#/3')).toEqual({ screen: 'today' })
     expect(fromHash('#deal-ab12-rent/1')).toEqual({ screen: 'step', id: 'ab12', step: 'rent' })
   })
 

@@ -43,6 +43,26 @@ describe('backup', () => {
     expect(roundTrip((raw) => (raw.settings.limits.totalFromMe = null))).toEqual({ ok: false, reason: 'damaged' })
   })
 
+  test('a backup from before the finder keeps my limits and asks the new questions', () => {
+    const r = roundTrip((raw) => {
+      delete raw.settings.wishes
+      delete raw.settings.hidden
+      delete raw.deals[0].foundId
+    })
+    expect(r.ok && r.saved.settings).toMatchObject({ setupDone: false, minMonthlyProfit: 175, wishes: defaultSettings().wishes, hidden: {} })
+    expect(r.ok && r.saved.deals[0]!.foundId).toBe('')
+  })
+
+  test('keeps what I look for and the houses I turned down', () => {
+    const settings = {
+      ...saved.settings,
+      wishes: { areas: ['baltimore_county' as const], mostWork: 'light' as const, topPrice: 90_000, minBeds: 3, workCosts: { light: 20, medium: 40, full: 70 } },
+      hidden: { '212309elmst': { reason: 'area' as const, price: null, date: today } },
+    }
+    expect(parseBackup(makeBackup({ ...saved, settings }, today))).toMatchObject({ ok: true, saved: { settings } })
+    expect(roundTrip((raw) => (raw.settings.wishes.mostWork = 'any')).ok).toBe(false)
+  })
+
   test('refuses photos that are not images', () => {
     expect(roundTrip((raw) => (raw.photos[0].dataUrl = 'javascript:alert(1)'))).toEqual({ ok: false, reason: 'damaged' })
   })

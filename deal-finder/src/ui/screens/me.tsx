@@ -1,80 +1,22 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { makeBackup, parseBackup, type Saved } from '@/data/backup'
 import { CHECKS } from '@/data/checks'
 import type { FigureKey } from '@/data/deal'
-import type { Settings, Theme } from '@/data/settings'
+import { WORK, type Settings, type Theme } from '@/data/settings'
 import { eraseEverything, restore, savedData, updateSettings, useApp } from '@/data/store'
 import { todayIso } from '@/format'
 import { Marble } from '../art'
-import { APP_NAME, FIGURE_NAMES } from '../copy'
-import { Flow } from '../flow'
+import { APP_NAME, FIGURE_NAMES, WORK_NAMES } from '../copy'
 import { Button, Chips, NumberField, Sheet, type Unit } from '../parts'
-import { leaveTo, useRoute } from '../router'
+import { toHash } from '../router'
 
 const setLimit = (key: keyof Settings['limits']) => (value: number | null) => {
   if (value !== null) updateSettings((s) => ({ ...s, limits: { ...s.limits, [key]: value } }))
 }
 const setProfit = (value: number | null) => {
   if (value !== null) updateSettings((s) => ({ ...s, minMonthlyProfit: value }))
-}
-
-export function SetupScreen() {
-  const { settings } = useApp()
-  const { limits } = settings
-  // The address can still name a screen from before everything was deleted, in this tab or another.
-  const home = useRoute().screen === 'deals'
-  useEffect(() => {
-    if (!home) leaveTo({ screen: 'deals' })
-  }, [home])
-  if (!home) return null
-  return (
-    <Flow
-      doneLabel="Done"
-      onDone={() => {
-        updateSettings((s) => ({ ...s, setupDone: true }))
-        leaveTo({ screen: 'deals' })
-      }}
-      questions={[
-        {
-          id: 'monthly',
-          title: 'What is the most you would ever pay each month from your salary?',
-          hint: 'At $0, no plan may ask for your salary if all goes well. Each house also shows what bad luck could cost you.',
-          body: (
-            <>
-              <div className="setup-art">
-                <Marble size={150} />
-              </div>
-              <NumberField label="Most per month" unit="money" max={9_999_999} big value={limits.monthlyFromMe} onChange={setLimit('monthlyFromMe')} required />
-            </>
-          ),
-          ready: true,
-        },
-        {
-          id: 'total',
-          title: 'And the most of your own cash in one house?',
-          hint: 'Counting everything, from the purchase until the refinance pays you back.',
-          body: <NumberField label="Most in total" unit="money" max={9_999_999} big value={limits.totalFromMe} onChange={setLimit('totalFromMe')} required />,
-          ready: true,
-        },
-        {
-          id: 'reserve',
-          title: 'If a project goes badly, how large a shortfall could you cover?',
-          hint: `Every house is tested against bad luck. At $0, a house reaches Go only if it still pays everything back when things go wrong. That is safe and strict, and few houses will pass.`,
-          body: <NumberField label="Shortfall I could cover" unit="money" max={9_999_999} big value={limits.stressReserve} onChange={setLimit('stressReserve')} required />,
-          ready: true,
-        },
-        {
-          id: 'profit',
-          title: 'What is the smallest monthly profit worth your time?',
-          hint: 'After every cost, reserve and loan payment.',
-          body: <NumberField label="Smallest monthly profit" unit="money" max={9_999_999} big value={settings.minMonthlyProfit} onChange={setProfit} required />,
-          ready: true,
-        },
-      ]}
-    />
-  )
 }
 
 const DEFAULT_GROUPS: { name: string; keys: [FigureKey, Unit][] }[] = [
@@ -159,6 +101,8 @@ export function MeScreen() {
         </section>
       )}
 
+      <LookingFor settings={settings} />
+
       <section className="panel">
         <h2>My limits</h2>
         <div className="rows">
@@ -219,6 +163,45 @@ export function MeScreen() {
 
       <DataPanel />
     </main>
+  )
+}
+
+function LookingFor({ settings }: { settings: Settings }) {
+  const { wishes, hidden } = settings
+  const change = (next: Partial<Settings['wishes']>) => updateSettings((s) => ({ ...s, wishes: { ...s.wishes, ...next } }))
+  const turnedDown = Object.keys(hidden).length
+  return (
+    <section className="panel">
+      <h2>What I look for</h2>
+      <a className="btn btn-plain" href={toHash({ screen: 'wishes' })}>
+        Change my answers
+      </a>
+      <Chips
+        label="Bedrooms, at least"
+        options={['1', '2', '3', '4'].map((id) => ({ id, name: id }))}
+        value={String(wishes.minBeds)}
+        onChange={(id) => change({ minBeds: Number(id) })}
+      />
+      <h3>What renovations cost me, a square foot</h3>
+      <div className="rows">
+        {WORK.map((work) => (
+          <NumberField
+            key={work}
+            label={`${WORK_NAMES[work].name} work`}
+            unit="money"
+            max={999}
+            value={wishes.workCosts[work]}
+            onChange={(value) => value !== null && change({ workCosts: { ...wishes.workCosts, [work]: value } })}
+            required
+          />
+        ))}
+      </div>
+      {turnedDown > 0 && (
+        <button type="button" className="quiet" onClick={() => updateSettings((s) => ({ ...s, hidden: {} }))}>
+          Show the {turnedDown === 1 ? 'house' : `${turnedDown} houses`} I turned down again
+        </button>
+      )}
+    </section>
   )
 }
 
